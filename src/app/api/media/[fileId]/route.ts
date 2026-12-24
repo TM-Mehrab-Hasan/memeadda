@@ -11,7 +11,7 @@ export async function GET(
 ) {
   try {
     if (!isGoogleDriveConfigured()) {
-      return NextResponse.json({ error: "Google Drive not configured" }, { status: 503 });
+      return NextResponse.json({ error: "Media storage not configured" }, { status: 503 });
     }
 
     const { fileId } = await context.params;

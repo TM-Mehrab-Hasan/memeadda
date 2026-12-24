@@ -168,16 +168,30 @@ export function ChatRoom({ conversationId, title, subtitle }: ChatRoomProps) {
       }
 
       const supabase = createClient();
-      const { error: sendErr } = await supabase.from("messages").insert({
-        conversation_id: conversationId,
-        sender_id: user.id,
-        body: body.trim(),
-        reply_to_id: replyTo?.id || null,
-        drive_file_id: driveFileId,
-        mime_type: mimeType,
-      });
+      const { data: inserted, error: sendErr } = await supabase
+        .from("messages")
+        .insert({
+          conversation_id: conversationId,
+          sender_id: user.id,
+          body: body.trim(),
+          reply_to_id: replyTo?.id || null,
+          drive_file_id: driveFileId,
+          mime_type: mimeType,
+        })
+        .select(
+          `*,
+           sender:profiles!messages_sender_id_fkey(id, username, display_name, avatar_url),
+           shared_post:posts(id, type, visibility, caption, drive_file_id, mime_type, external_url, og_title, og_image, og_site_name)`
+        )
+        .single();
 
       if (sendErr) throw sendErr;
+      if (inserted) {
+        const nextMsg = inserted as unknown as MessageWithSender;
+        setMessages((prev) =>
+          prev.some((m) => m.id === nextMsg.id) ? prev : [...prev, nextMsg]
+        );
+      }
       setBody("");
       setFile(null);
       setReplyTo(null);
@@ -322,23 +336,29 @@ export function ChatRoom({ conversationId, title, subtitle }: ChatRoomProps) {
                       </p>
                     )}
 
-                    {/* Direct Chat Attachment (Private Drive Media) */}
+                    {/* Direct Chat Attachment */}
                     {msg.drive_file_id && (
-                      <div className="mt-2 overflow-hidden rounded-xl bg-black/40">
+                      <div className={`${msg.body ? "mt-2" : ""} overflow-hidden rounded-xl bg-black/20`}>
                         {msg.mime_type?.startsWith("video/") ? (
                           <video
                             src={`/api/media/${msg.drive_file_id}`}
                             controls
                             playsInline
-                            className="max-h-64 max-w-full rounded-xl"
+                            className="max-h-72 w-64 sm:w-80 rounded-xl bg-black"
                           />
                         ) : (
-                          <img
-                            src={`/api/media/${msg.drive_file_id}`}
-                            alt="Chat attachment"
-                            loading="lazy"
-                            className="max-h-64 max-w-full rounded-xl object-contain"
-                          />
+                          <a
+                            href={`/api/media/${msg.drive_file_id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block"
+                          >
+                            <img
+                              src={`/api/media/${msg.drive_file_id}`}
+                              alt="Chat attachment"
+                              className="max-h-72 min-h-[120px] min-w-[180px] max-w-[280px] sm:max-w-[340px] rounded-xl object-contain bg-slate-900/40"
+                            />
+                          </a>
                         )}
                       </div>
                     )}
