@@ -15,13 +15,17 @@ create table if not exists public.profiles (
   bio text default '',
   role text not null default 'member' check (role in ('admin', 'member')),
   is_member boolean not null default false,
+  drive_folder_id text,
   created_at timestamptz not null default now()
 );
 
+create unique index if not exists profiles_username_lower_idx
+  on public.profiles (lower(username));
+
 create table if not exists public.group_settings (
-  key text primary key,
-  value text not null,
-  updated_at timestamptz not null default now()
+    key text primary key,
+    value text not null,
+    updated_at timestamptz not null default now()
 );
 
 create table if not exists public.posts (
@@ -43,70 +47,75 @@ create table if not exists public.posts (
 );
 
 create index if not exists posts_created_at_idx on public.posts (created_at desc);
+
 create index if not exists posts_visibility_idx on public.posts (visibility);
+
 create index if not exists posts_author_idx on public.posts (author_id);
 
 create table if not exists public.reactions (
-  id uuid primary key default gen_random_uuid(),
-  post_id uuid not null references public.posts(id) on delete cascade,
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  emoji text not null,
-  created_at timestamptz not null default now(),
-  unique (post_id, user_id, emoji)
+    id uuid primary key default gen_random_uuid (),
+    post_id uuid not null references public.posts (id) on delete cascade,
+    user_id uuid not null references public.profiles (id) on delete cascade,
+    emoji text not null,
+    created_at timestamptz not null default now(),
+    unique (post_id, user_id, emoji)
 );
 
 create index if not exists reactions_post_idx on public.reactions (post_id);
 
 create table if not exists public.comments (
-  id uuid primary key default gen_random_uuid(),
-  post_id uuid not null references public.posts(id) on delete cascade,
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  body text not null,
-  created_at timestamptz not null default now()
+    id uuid primary key default gen_random_uuid (),
+    post_id uuid not null references public.posts (id) on delete cascade,
+    user_id uuid not null references public.profiles (id) on delete cascade,
+    body text not null,
+    created_at timestamptz not null default now()
 );
 
 create index if not exists comments_post_idx on public.comments (post_id, created_at asc);
 
 create table if not exists public.bookmarks (
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  post_id uuid not null references public.posts(id) on delete cascade,
-  created_at timestamptz not null default now(),
-  primary key (user_id, post_id)
+    user_id uuid not null references public.profiles (id) on delete cascade,
+    post_id uuid not null references public.posts (id) on delete cascade,
+    created_at timestamptz not null default now(),
+    primary key (user_id, post_id)
 );
 
 create table if not exists public.conversations (
-  id uuid primary key default gen_random_uuid(),
-  type text not null check (type in ('group', 'dm')),
-  name text,
-  created_at timestamptz not null default now()
+    id uuid primary key default gen_random_uuid (),
+    type text not null check (type in ('group', 'dm')),
+    name text,
+    created_at timestamptz not null default now()
 );
 
 create table if not exists public.conversation_participants (
-  conversation_id uuid not null references public.conversations(id) on delete cascade,
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  last_read_at timestamptz not null default now(),
-  joined_at timestamptz not null default now(),
-  primary key (conversation_id, user_id)
+    conversation_id uuid not null references public.conversations (id) on delete cascade,
+    user_id uuid not null references public.profiles (id) on delete cascade,
+    last_read_at timestamptz not null default now(),
+    joined_at timestamptz not null default now(),
+    primary key (conversation_id, user_id)
 );
 
 create table if not exists public.messages (
-  id uuid primary key default gen_random_uuid(),
-  conversation_id uuid not null references public.conversations(id) on delete cascade,
-  sender_id uuid not null references public.profiles(id) on delete cascade,
-  body text not null default '',
-  reply_to_id uuid references public.messages(id) on delete set null,
-  shared_post_id uuid references public.posts(id) on delete set null,
-  drive_file_id text,
-  mime_type text,
-  created_at timestamptz not null default now()
+    id uuid primary key default gen_random_uuid (),
+    conversation_id uuid not null references public.conversations (id) on delete cascade,
+    sender_id uuid not null references public.profiles (id) on delete cascade,
+    body text not null default '',
+    reply_to_id uuid references public.messages (id) on delete set null,
+    shared_post_id uuid references public.posts (id) on delete set null,
+    drive_file_id text,
+    mime_type text,
+    created_at timestamptz not null default now()
 );
 
-create index if not exists messages_conv_created_idx on public.messages (conversation_id, created_at asc);
+create index if not exists messages_conv_created_idx on public.messages (
+    conversation_id,
+    created_at asc
+);
 
 -- 3. Default Seed Data
-insert into public.group_settings (key, value)
-values ('invite_code', 'MEMEADDA2026')
-on conflict (key) do nothing;
+insert into
+    public.group_settings (key, value)
+values ('invite_code', 'MEMEADDA2026') on conflict (key) do nothing;
 
 -- Fixed UUID for the main MemeAdda Group Chat
 insert into public.conversations (id, type, name)
@@ -153,7 +162,20 @@ as $$
   );
 $$;
 
--- 5. Auto-create Profile on Signup
+-- 5. Auto-create Profile on Signup (honors unique requested username or auto-generates one)
+create or replace function public.is_username_available(candidate text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select not exists (
+    select 1 from public.profiles
+    where lower(username) = lower(trim(candidate))
+  );
+$$;
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -161,6 +183,7 @@ security definer
 set search_path = public
 as $$
 declare
+  requested_username text;
   base_username text;
   final_username text;
   display text;
@@ -172,11 +195,21 @@ begin
     'Memer'
   );
 
-  base_username := lower(regexp_replace(split_part(coalesce(new.email, 'memer'), '@', 1), '[^a-z0-9_]', '', 'g'));
-  if length(base_username) < 2 then
-    base_username := 'memer';
+  requested_username := lower(regexp_replace(coalesce(new.raw_user_meta_data->>'username', ''), '[^a-z0-9_]', '', 'g'));
+
+  if length(requested_username) >= 3 and public.is_username_available(requested_username) then
+    final_username := requested_username;
+  else
+    base_username := lower(regexp_replace(split_part(coalesce(new.email, 'memer'), '@', 1), '[^a-z0-9_]', '', 'g'));
+    if length(base_username) < 2 then
+      base_username := 'memer';
+    end if;
+    if public.is_username_available(base_username) then
+      final_username := base_username;
+    else
+      final_username := base_username || '_' || substr(replace(new.id::text, '-', ''), 1, 4);
+    end if;
   end if;
-  final_username := base_username || '_' || substr(replace(new.id::text, '-', ''), 1, 4);
 
   insert into public.profiles (id, username, display_name, avatar_url)
   values (
@@ -192,6 +225,7 @@ end;
 $$;
 
 drop trigger if exists on_auth_user_created on auth.users;
+
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
@@ -214,6 +248,7 @@ end;
 $$;
 
 drop trigger if exists on_profile_member_approved on public.profiles;
+
 create trigger on_profile_member_approved
   after insert or update of is_member on public.profiles
   for each row execute procedure public.handle_member_approved();
@@ -301,149 +336,178 @@ $$;
 
 -- 9. Enable Row Level Security (RLS)
 alter table public.profiles enable row level security;
+
 alter table public.group_settings enable row level security;
+
 alter table public.posts enable row level security;
+
 alter table public.reactions enable row level security;
+
 alter table public.comments enable row level security;
+
 alter table public.bookmarks enable row level security;
+
 alter table public.conversations enable row level security;
+
 alter table public.conversation_participants enable row level security;
+
 alter table public.messages enable row level security;
 
 -- Profiles policies
-create policy "Profiles are readable by everyone"
-  on public.profiles for select using (true);
+create policy "Profiles are readable by everyone" on public.profiles for
+select using (true);
 
-create policy "Users can update own profile"
-  on public.profiles for update
-  using (auth.uid() = id)
-  with check (auth.uid() = id);
+create policy "Users can update own profile" on public.profiles for
+update using (auth.uid () = id)
+with
+    check (auth.uid () = id);
 
-create policy "Admins can update any profile"
-  on public.profiles for update
-  using (public.is_group_admin(auth.uid()));
+create policy "Admins can update any profile" on public.profiles for
+update using (
+    public.is_group_admin (auth.uid ())
+);
 
 -- Group settings policies (Admin only)
-create policy "Admins can view group settings"
-  on public.group_settings for select
-  using (public.is_group_admin(auth.uid()));
+create policy "Admins can view group settings" on public.group_settings for
+select using (
+        public.is_group_admin (auth.uid ())
+    );
 
-create policy "Admins can update group settings"
-  on public.group_settings for all
-  using (public.is_group_admin(auth.uid()))
-  with check (public.is_group_admin(auth.uid()));
+create policy "Admins can update group settings" on public.group_settings for all using (
+    public.is_group_admin (auth.uid ())
+)
+with
+    check (
+        public.is_group_admin (auth.uid ())
+    );
 
 -- Posts policies (Strict Public vs Private isolation!)
-create policy "Public posts readable by anyone, private posts by members only"
-  on public.posts for select
-  using (
-    visibility = 'public'
-    or public.is_group_member(auth.uid())
-  );
+create policy "Public posts readable by anyone, private posts by members only" on public.posts for
+select using (
+        visibility = 'public'
+        or public.is_group_member (auth.uid ())
+    );
 
-create policy "Group members can create posts"
-  on public.posts for insert
-  with check (
-    auth.uid() = author_id
-    and public.is_group_member(auth.uid())
-  );
+create policy "Group members can create posts" on public.posts for
+insert
+with
+    check (
+        auth.uid () = author_id
+        and public.is_group_member (auth.uid ())
+    );
 
-create policy "Authors and admins can update posts"
-  on public.posts for update
-  using (
-    auth.uid() = author_id
-    or public.is_group_admin(auth.uid())
-  );
+create policy "Authors and admins can update posts" on public.posts for
+update using (
+    auth.uid () = author_id
+    or public.is_group_admin (auth.uid ())
+);
 
-create policy "Authors and admins can delete posts"
-  on public.posts for delete
-  using (
-    auth.uid() = author_id
-    or public.is_group_admin(auth.uid())
-  );
+create policy "Authors and admins can delete posts" on public.posts for delete using (
+    auth.uid () = author_id
+    or public.is_group_admin (auth.uid ())
+);
 
 -- Reactions policies
-create policy "Reactions readable if parent post is accessible"
-  on public.reactions for select
-  using (
-    exists (
-      select 1 from public.posts p
-      where p.id = post_id
-        and (p.visibility = 'public' or public.is_group_member(auth.uid()))
-    )
-  );
+create policy "Reactions readable if parent post is accessible" on public.reactions for
+select using (
+        exists (
+            select 1
+            from public.posts p
+            where
+                p.id = post_id
+                and (
+                    p.visibility = 'public'
+                    or public.is_group_member (auth.uid ())
+                )
+        )
+    );
 
-create policy "Group members can add reactions"
-  on public.reactions for insert
-  with check (auth.uid() = user_id and public.is_group_member(auth.uid()));
+create policy "Group members can add reactions" on public.reactions for
+insert
+with
+    check (
+        auth.uid () = user_id
+        and public.is_group_member (auth.uid ())
+    );
 
-create policy "Users can remove own reactions"
-  on public.reactions for delete
-  using (auth.uid() = user_id);
+create policy "Users can remove own reactions" on public.reactions for delete using (auth.uid () = user_id);
 
 -- Comments policies
-create policy "Comments readable if parent post is accessible"
-  on public.comments for select
-  using (
-    exists (
-      select 1 from public.posts p
-      where p.id = post_id
-        and (p.visibility = 'public' or public.is_group_member(auth.uid()))
-    )
-  );
+create policy "Comments readable if parent post is accessible" on public.comments for
+select using (
+        exists (
+            select 1
+            from public.posts p
+            where
+                p.id = post_id
+                and (
+                    p.visibility = 'public'
+                    or public.is_group_member (auth.uid ())
+                )
+        )
+    );
 
-create policy "Group members can comment"
-  on public.comments for insert
-  with check (auth.uid() = user_id and public.is_group_member(auth.uid()));
+create policy "Group members can comment" on public.comments for
+insert
+with
+    check (
+        auth.uid () = user_id
+        and public.is_group_member (auth.uid ())
+    );
 
-create policy "Comment authors and admins can delete comments"
-  on public.comments for delete
-  using (auth.uid() = user_id or public.is_group_admin(auth.uid()));
+create policy "Comment authors and admins can delete comments" on public.comments for delete using (
+    auth.uid () = user_id
+    or public.is_group_admin (auth.uid ())
+);
 
 -- Bookmarks policies
-create policy "Users can manage own bookmarks"
-  on public.bookmarks for all
-  using (auth.uid() = user_id and public.is_group_member(auth.uid()))
-  with check (auth.uid() = user_id and public.is_group_member(auth.uid()));
+create policy "Users can manage own bookmarks" on public.bookmarks for all using (
+    auth.uid () = user_id
+    and public.is_group_member (auth.uid ())
+)
+with
+    check (
+        auth.uid () = user_id
+        and public.is_group_member (auth.uid ())
+    );
 
 -- Conversations & Messages policies (Strictly Private to Participants!)
-create policy "Participants can view their conversations"
-  on public.conversations for select
-  using (
-    public.is_group_member(auth.uid())
-    and public.is_conversation_participant(id, auth.uid())
-  );
+create policy "Participants can view their conversations" on public.conversations for
+select using (
+        public.is_group_member (auth.uid ())
+        and public.is_conversation_participant (id, auth.uid ())
+    );
 
-create policy "Participants can view members of their conversations"
-  on public.conversation_participants for select
-  using (
-    public.is_group_member(auth.uid())
-    and public.is_conversation_participant(conversation_id, auth.uid())
-  );
+create policy "Participants can view members of their conversations" on public.conversation_participants for
+select using (
+        public.is_group_member (auth.uid ())
+        and public.is_conversation_participant (conversation_id, auth.uid ())
+    );
 
-create policy "Participants can update own read timestamp"
-  on public.conversation_participants for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+create policy "Participants can update own read timestamp" on public.conversation_participants for
+update using (auth.uid () = user_id)
+with
+    check (auth.uid () = user_id);
 
-create policy "Participants can read messages in their conversations"
-  on public.messages for select
-  using (
-    public.is_group_member(auth.uid())
-    and public.is_conversation_participant(conversation_id, auth.uid())
-  );
+create policy "Participants can read messages in their conversations" on public.messages for
+select using (
+        public.is_group_member (auth.uid ())
+        and public.is_conversation_participant (conversation_id, auth.uid ())
+    );
 
-create policy "Participants can send messages in their conversations"
-  on public.messages for insert
-  with check (
-    auth.uid() = sender_id
-    and public.is_group_member(auth.uid())
-    and public.is_conversation_participant(conversation_id, auth.uid())
-  );
+create policy "Participants can send messages in their conversations" on public.messages for
+insert
+with
+    check (
+        auth.uid () = sender_id
+        and public.is_group_member (auth.uid ())
+        and public.is_conversation_participant (conversation_id, auth.uid ())
+    );
 
-create policy "Senders and admins can delete messages"
-  on public.messages for delete
-  using (auth.uid() = sender_id or public.is_group_admin(auth.uid()));
+create policy "Senders and admins can delete messages" on public.messages for delete using (
+    auth.uid () = sender_id
+    or public.is_group_admin (auth.uid ())
+);
 
 -- 10. Enable Realtime Publication
 do $$
@@ -453,26 +517,46 @@ begin
     where pubname = 'supabase_realtime' and tablename = 'messages'
   ) then
     alter publication supabase_realtime add table public.messages;
-  end if;
 
-  if not exists (
-    select 1 from pg_publication_tables
-    where pubname = 'supabase_realtime' and tablename = 'posts'
-  ) then
-    alter publication supabase_realtime add table public.posts;
-  end if;
+end if;
 
-  if not exists (
-    select 1 from pg_publication_tables
-    where pubname = 'supabase_realtime' and tablename = 'reactions'
-  ) then
-    alter publication supabase_realtime add table public.reactions;
-  end if;
+if not exists (
+    select 1
+    from pg_publication_tables
+    where
+        pubname = 'supabase_realtime'
+        and tablename = 'posts'
+) then
+alter publication supabase_realtime
+add
+table public.posts;
 
-  if not exists (
-    select 1 from pg_publication_tables
-    where pubname = 'supabase_realtime' and tablename = 'comments'
-  ) then
-    alter publication supabase_realtime add table public.comments;
-  end if;
+end if;
+
+if not exists (
+    select 1
+    from pg_publication_tables
+    where
+        pubname = 'supabase_realtime'
+        and tablename = 'reactions'
+) then
+alter publication supabase_realtime
+add
+table public.reactions;
+
+end if;
+
+if not exists (
+    select 1
+    from pg_publication_tables
+    where
+        pubname = 'supabase_realtime'
+        and tablename = 'comments'
+) then
+alter publication supabase_realtime
+add
+table public.comments;
+
+end if;
+
 end $$;

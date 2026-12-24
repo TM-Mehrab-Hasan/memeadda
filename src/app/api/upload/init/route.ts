@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
   createResumableUploadSession,
+  ensureUserDriveFolder,
   isGoogleDriveConfigured,
 } from "@/lib/storage/google-drive";
 
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
 
     const { data: profile } = await supabase
       .from("profiles")
-      .select("is_member")
+      .select("is_member, username, drive_folder_id")
       .eq("id", user.id)
       .single();
 
@@ -57,6 +58,16 @@ export async function POST(request: Request) {
       );
     }
 
+    // Ensure the user's personal MemeAdda/<username> folder exists in Google Drive
+    let userFolderId = profile.drive_folder_id;
+    if (!userFolderId && profile.username) {
+      userFolderId = await ensureUserDriveFolder(profile.username);
+      await supabase
+        .from("profiles")
+        .update({ drive_folder_id: userFolderId })
+        .eq("id", user.id);
+    }
+
     const safeName = `${Date.now()}-${(body.fileName || "meme").replace(/[^a-zA-Z0-9._-]/g, "_")}`;
     const origin = request.headers.get("origin");
 
@@ -65,6 +76,7 @@ export async function POST(request: Request) {
       mimeType,
       fileSize: body.fileSize,
       origin,
+      parentFolderId: userFolderId,
     });
 
     return NextResponse.json({ uploadUrl });

@@ -10,6 +10,7 @@ export interface Profile {
   bio: string;
   role: UserRole;
   is_member: boolean;
+  drive_folder_id: string | null;
   created_at: string;
 }
 

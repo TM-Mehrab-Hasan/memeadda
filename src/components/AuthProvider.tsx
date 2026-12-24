@@ -61,6 +61,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile((myProfile as Profile) || null);
       setMembers((allMembers as Profile[]) || []);
       setLoading(false);
+
+      // Automatically ensure MemeAdda/<username> Drive folder exists on first login
+      if (myProfile && !(myProfile as Profile).drive_folder_id) {
+        fetch("/api/drive/ensure-folder", { method: "POST" }).catch(() => {});
+      }
     },
     [configured]
   );

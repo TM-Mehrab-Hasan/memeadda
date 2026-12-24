@@ -1,11 +1,11 @@
 let cachedToken: { token: string; expiresAt: number } | null = null;
+let cachedGlobalFolderId: string | null = null;
 
 export function isGoogleDriveConfigured() {
   return Boolean(
     process.env.GOOGLE_CLIENT_ID &&
       process.env.GOOGLE_CLIENT_SECRET &&
       process.env.GOOGLE_REFRESH_TOKEN &&
-      process.env.GOOGLE_DRIVE_FOLDER_ID &&
       !process.env.GOOGLE_CLIENT_ID.includes("your-google")
   );
 }
@@ -47,22 +47,120 @@ export async function getDriveAccessToken(): Promise<string> {
   return cachedToken.token;
 }
 
+function escapeDriveQuery(str: string) {
+  return str.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+/**
+ * Finds or creates the global "MemeAdda" root folder in Google Drive.
+ * Uses GOOGLE_DRIVE_FOLDER_ID if configured, otherwise finds/creates "MemeAdda".
+ */
+export async function ensureGlobalMemeAddaFolder(): Promise<string> {
+  if (process.env.GOOGLE_DRIVE_FOLDER_ID && !process.env.GOOGLE_DRIVE_FOLDER_ID.includes("your-")) {
+    return process.env.GOOGLE_DRIVE_FOLDER_ID;
+  }
+  if (cachedGlobalFolderId) return cachedGlobalFolderId;
+
+  const token = await getDriveAccessToken();
+  const q = encodeURIComponent(
+    "mimeType='application/vnd.google-apps.folder' and name='MemeAdda' and 'root' in parents and trashed=false"
+  );
+
+  const searchRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=1`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+
+  if (searchRes.ok) {
+    const data = (await searchRes.json()) as { files?: Array<{ id: string }> };
+    if (data.files?.[0]?.id) {
+      cachedGlobalFolderId = data.files[0].id;
+      return cachedGlobalFolderId;
+    }
+  }
+
+  const createRes = await fetch("https://www.googleapis.com/drive/v3/files?fields=id", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: "MemeAdda",
+      mimeType: "application/vnd.google-apps.folder",
+    }),
+  });
+
+  if (!createRes.ok) {
+    throw new Error(`Failed to create global MemeAdda folder: ${await createRes.text()}`);
+  }
+
+  const created = (await createRes.json()) as { id: string };
+  cachedGlobalFolderId = created.id;
+  return created.id;
+}
+
+/**
+ * Finds or creates a user's personal subfolder inside the global "MemeAdda" folder:
+ * MemeAdda/<username>
+ */
+export async function ensureUserDriveFolder(username: string): Promise<string> {
+  const safeUsername = username.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "") || "memer";
+  const parentId = await ensureGlobalMemeAddaFolder();
+  const token = await getDriveAccessToken();
+
+  const q = encodeURIComponent(
+    `mimeType='application/vnd.google-apps.folder' and name='${escapeDriveQuery(safeUsername)}' and '${escapeDriveQuery(parentId)}' in parents and trashed=false`
+  );
+
+  const searchRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=1`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+
+  if (searchRes.ok) {
+    const data = (await searchRes.json()) as { files?: Array<{ id: string }> };
+    if (data.files?.[0]?.id) {
+      return data.files[0].id;
+    }
+  }
+
+  const createRes = await fetch("https://www.googleapis.com/drive/v3/files?fields=id", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: safeUsername,
+      mimeType: "application/vnd.google-apps.folder",
+      parents: [parentId],
+    }),
+  });
+
+  if (!createRes.ok) {
+    throw new Error(`Failed to create user Drive folder: ${await createRes.text()}`);
+  }
+
+  const created = (await createRes.json()) as { id: string };
+  return created.id;
+}
+
 export async function createResumableUploadSession(params: {
   fileName: string;
   mimeType: string;
   fileSize?: number;
   origin?: string | null;
+  parentFolderId?: string | null;
 }) {
   const token = await getDriveAccessToken();
-  const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
+  const folderId = params.parentFolderId || (await ensureGlobalMemeAddaFolder());
 
   const metadata: Record<string, unknown> = {
     name: params.fileName,
     mimeType: params.mimeType,
+    parents: [folderId],
   };
-  if (folderId) {
-    metadata.parents = [folderId];
-  }
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
@@ -120,7 +218,6 @@ export async function setDriveFileVisibility(fileId: string, isPublic: boolean) 
     return;
   }
 
-  // Private: remove any "anyone" permission
   const listRes = await fetch(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/permissions?fields=permissions(id,type)`,
     {
@@ -169,18 +266,4 @@ export async function fetchDriveFileStream(fileId: string, rangeHeader?: string 
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
     { headers }
   );
-}
-
-export function getMediaUrl(
-  fileId: string,
-  visibility: "public" | "private",
-  type: "image" | "video"
-) {
-  if (visibility === "public") {
-    if (type === "image") {
-      return `https://lh3.googleusercontent.com/d/${fileId}=w1400`;
-    }
-    return `https://drive.google.com/file/d/${fileId}/preview`;
-  }
-  return `/api/media/${fileId}`;
 }
