@@ -25,14 +25,15 @@ export function FeedView() {
 
   const effectiveTab: FeedTab = !user && tab === "only_me" ? "all" : tab;
 
-  const fetchPosts = useCallback(async () => {
-    if (!configured) {
-      setLoading(false);
-      return;
-    }
+  const fetchPosts = useCallback(
+    async (silent = false) => {
+      if (!configured) {
+        setLoading(false);
+        return;
+      }
 
-    setLoading(true);
-    setLoadError("");
+      if (!silent) setLoading(true);
+      setLoadError("");
     try {
       const supabase = createClient();
 
@@ -106,17 +107,32 @@ export function FeedView() {
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Could not load feed");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [configured, effectiveTab, typeFilter, activeTag, search, user, profile?.is_member]);
 
   useEffect(() => {
-    fetchPosts();
+    fetchPosts(false);
   }, [fetchPosts]);
 
-  // Live feed updates when anyone posts or deletes a meme
+  // Silent background auto-refresher (every 20s + on tab focus, zero page reload)
   useEffect(() => {
     if (!configured) return;
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchPosts(true);
+      }
+    }, 20_000);
+
+    const onFocus = () => fetchPosts(true);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") fetchPosts(true);
+    };
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+
     const supabase = createClient();
     const channel = supabase
       .channel("memeadda-feed-live")
@@ -124,12 +140,15 @@ export function FeedView() {
         "postgres_changes",
         { event: "*", schema: "public", table: "posts" },
         () => {
-          fetchPosts();
+          fetchPosts(true);
         }
       )
       .subscribe();
 
     return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
       supabase.removeChannel(channel);
     };
   }, [configured, fetchPosts]);
@@ -227,7 +246,7 @@ export function FeedView() {
 
           <button
             type="button"
-            onClick={fetchPosts}
+            onClick={() => fetchPosts(false)}
             title="Refresh feed"
             className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-1.5 text-slate-600 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 transition cursor-pointer"
           >

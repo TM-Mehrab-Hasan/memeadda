@@ -416,6 +416,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     pushToast,
   ]);
 
+  // Silent background auto-refresher for notifications, unread messages, groups & partners
+  useEffect(() => {
+    if (!configured || !user) return;
+
+    const syncAll = () => {
+      if (document.visibilityState !== "visible") return;
+      refreshNotifications();
+      refreshUnreadMessages();
+      refreshPartners();
+      refreshGroups();
+    };
+
+    const interval = setInterval(syncAll, 25_000);
+    window.addEventListener("focus", syncAll);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", syncAll);
+    };
+  }, [
+    configured,
+    user,
+    refreshNotifications,
+    refreshUnreadMessages,
+    refreshPartners,
+    refreshGroups,
+  ]);
+
   const signOut = useCallback(async () => {
     if (!configured) return;
     const supabase = createClient();
