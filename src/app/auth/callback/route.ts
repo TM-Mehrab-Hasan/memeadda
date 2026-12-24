@@ -18,13 +18,24 @@ export async function GET(request: Request) {
 
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) authenticated = true;
+    if (!error) {
+      authenticated = true;
+    } else {
+      // Often happens if user confirmed email on a different device/browser than where they signed up
+      return NextResponse.redirect(`${origin}/auth?confirmed=1`);
+    }
   } else if (tokenHash && type) {
     const { error } = await supabase.auth.verifyOtp({
       token_hash: tokenHash,
       type,
     });
-    if (!error) authenticated = true;
+    if (!error) {
+      authenticated = true;
+    } else {
+      return NextResponse.redirect(
+        `${origin}/auth?error=${encodeURIComponent(error.message)}`
+      );
+    }
   }
 
   if (authenticated) {

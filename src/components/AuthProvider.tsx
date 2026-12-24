@@ -26,6 +26,7 @@ interface AuthContextValue {
   configured: boolean;
   onlineUserIds: Set<string>;
   members: Profile[];
+  sortedPartners: Profile[];
   myGroups: Group[];
   partnerIds: Set<string>;
   notifications: NotificationItem[];
@@ -49,6 +50,7 @@ const AuthContext = createContext<AuthContextValue>({
   configured: false,
   onlineUserIds: new Set(),
   members: [],
+  sortedPartners: [],
   myGroups: [],
   partnerIds: new Set(),
   notifications: [],
@@ -70,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [members, setMembers] = useState<Profile[]>([]);
+  const [sortedPartners, setSortedPartners] = useState<Profile[]>([]);
   const [myGroups, setMyGroups] = useState<Group[]>([]);
   const [partnerIds, setPartnerIds] = useState<Set<string>>(new Set());
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -130,6 +133,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       set.add(row.requester_id === u.id ? row.addressee_id : row.requester_id);
     }
     setPartnerIds(set);
+
+    if (set.size === 0) {
+      setSortedPartners([]);
+      return;
+    }
+
+    const partnerList = Array.from(set);
+    // Compute recent activity score per partner from recent posts + recent chat messages
+    const [{ data: partnerProfiles }, { data: recentPosts }, { data: recentMsgs }] =
+      await Promise.all([
+        supabase.from("profiles").select("*").in("id", partnerList),
+        supabase
+          .from("posts")
+          .select("author_id, created_at")
+          .in("author_id", partnerList)
+          .order("created_at", { ascending: false })
+          .limit(60),
+        supabase
+          .from("messages")
+          .select("sender_id, created_at")
+          .in("sender_id", partnerList)
+          .order("created_at", { ascending: false })
+          .limit(60),
+      ]);
+
+    const latestActivity = new Map<string, number>();
+    for (const p of (recentPosts as Array<{ author_id: string; created_at: string }>) || []) {
+      const ts = new Date(p.created_at).getTime();
+      if (ts > (latestActivity.get(p.author_id) || 0)) {
+        latestActivity.set(p.author_id, ts);
+      }
+    }
+    for (const m of (recentMsgs as Array<{ sender_id: string; created_at: string }>) || []) {
+      const ts = new Date(m.created_at).getTime();
+      if (ts > (latestActivity.get(m.sender_id) || 0)) {
+        latestActivity.set(m.sender_id, ts);
+      }
+    }
+
+    const sorted = ((partnerProfiles as Profile[]) || []).sort((a, b) => {
+      const diff = (latestActivity.get(b.id) || 0) - (latestActivity.get(a.id) || 0);
+      if (diff !== 0) return diff;
+      return a.display_name.localeCompare(b.display_name);
+    });
+    setSortedPartners(sorted);
   }, [configured]);
 
   const refreshNotifications = useCallback(async () => {
@@ -468,6 +516,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         configured,
         onlineUserIds,
         members,
+        sortedPartners,
         myGroups,
         partnerIds,
         notifications,

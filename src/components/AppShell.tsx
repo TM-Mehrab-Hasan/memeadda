@@ -33,7 +33,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     user,
     profile,
-    members,
+    sortedPartners,
     partnerIds,
     onlineUserIds,
     notifications,
@@ -360,34 +360,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Center Main Content */}
         <main className="lg:col-span-6 min-w-0">{children}</main>
 
-        {/* Right Sidebar: Online Squad Members (Desktop) */}
+        {/* Right Sidebar: Added Meme Partners Only (Sorted by Recent Posts & Chats) */}
         <aside className="hidden lg:col-span-3 lg:block">
           <div className="sticky top-20 space-y-4">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#11192c] p-4 shadow-sm dark:shadow-none">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  People
+                  Meme Partners
                 </h2>
                 <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
                   <span className="h-2 w-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
-                  {onlineUserIds.size} online
+                  {sortedPartners.filter((p) => onlineUserIds.has(p.id)).length} online
                 </span>
               </div>
 
               {!user ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Sign in to add Meme Partners, see who&apos;s online, and message friends.
+                  Sign in to add Meme Partners and chat with your squad.
                 </p>
-              ) : members.length === 0 ? (
-                <p className="text-xs text-slate-500">No users yet.</p>
+              ) : sortedPartners.length === 0 ? (
+                <div className="space-y-2.5 text-center py-2">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    No Meme Partners added yet.
+                  </p>
+                  <Link
+                    href="/partners"
+                    className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Add Meme Partners
+                  </Link>
+                </div>
               ) : (
                 <ul className="space-y-1.5 max-h-[65vh] overflow-y-auto pr-1">
-                  {members.map((member) => {
+                  {sortedPartners.map((member) => {
                     const isOnline = onlineUserIds.has(member.id);
-                    const isMe = member.id === user?.id;
-                    const isPartner = partnerIds.has(member.id);
                     return (
-                      <li key={member.id} className="flex items-center justify-between gap-1 rounded-xl px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition">
+                      <li
+                        key={member.id}
+                        className="flex items-center justify-between gap-1 rounded-xl px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition"
+                      >
                         <Link
                           href={`/u/${member.username}`}
                           className="flex items-center gap-2.5 min-w-0 flex-1"
@@ -398,40 +410,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             </div>
                             <span
                               className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-[#11192c] ${
-                                isOnline ? "bg-emerald-500 dark:bg-emerald-400" : "bg-slate-400 dark:bg-slate-600"
+                                isOnline
+                                  ? "bg-emerald-500 dark:bg-emerald-400"
+                                  : "bg-slate-400 dark:bg-slate-600"
                               }`}
                             />
                           </div>
                           <div className="min-w-0">
                             <p className="truncate text-xs font-semibold text-slate-800 dark:text-slate-200">
                               {member.display_name}
-                              {isMe && (
-                                <span className="ml-1 font-normal text-slate-400">(You)</span>
-                              )}
                             </p>
                             <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
-                              {isPartner ? "Meme Partner" : `@${member.username}`}
+                              {isOnline ? "Active now" : `@${member.username}`}
                             </p>
                           </div>
                         </Link>
-                        {!isMe && (
-                          <button
-                            type="button"
-                            onClick={() => handleMemberClick(member)}
-                            title={
-                              isPartner
-                                ? `Message ${member.display_name}`
-                                : `Send message request to ${member.display_name}`
-                            }
-                            className={`rounded-lg p-1.5 transition cursor-pointer ${
-                              isPartner
-                                ? "text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/60"
-                                : "text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700"
-                            }`}
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleMemberClick(member)}
+                          title={`Message ${member.display_name}`}
+                          className="rounded-lg p-1.5 text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition cursor-pointer"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                        </button>
                       </li>
                     );
                   })}

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Mail,
@@ -39,8 +39,9 @@ function GoogleIcon() {
   );
 }
 
-export default function AuthPage() {
+function AuthContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const configured = isSupabaseConfigured();
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -58,6 +59,16 @@ export default function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+
+  useEffect(() => {
+    const confirmed = searchParams.get("confirmed");
+    const errParam = searchParams.get("error");
+    if (confirmed === "1") {
+      setInfo("Email confirmed! You can now sign in with your email and password.");
+    } else if (errParam) {
+      setError(errParam);
+    }
+  }, [searchParams]);
 
   // Live unique username availability check
   useEffect(() => {
@@ -147,6 +158,13 @@ export default function AuthPage() {
           },
         });
         if (err) throw err;
+
+        // Supabase returns empty identities array when email is already registered
+        if (data.user && data.user.identities && data.user.identities.length === 0) {
+          setError("An account with this email already exists. Please Sign In instead.");
+          setMode("signin");
+          return;
+        }
 
         if (data.session) {
           await ensureFolderAndRedirect();
@@ -461,5 +479,13 @@ export default function AuthPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function AuthPage() {
+  return (
+    <Suspense fallback={null}>
+      <AuthContent />
+    </Suspense>
   );
 }
