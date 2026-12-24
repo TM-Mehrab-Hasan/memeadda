@@ -154,7 +154,7 @@ export function MemeCard({ post, onUpdated, onDeleted, onTagClick }: MemeCardPro
       const supabase = createClient();
       const { data } = await supabase
         .from("comments")
-        .select("*, author:profiles(id, username, display_name, avatar_url)")
+        .select("*, author:profiles!comments_user_id_fkey(id, username, display_name, avatar_url)")
         .eq("post_id", post.id)
         .order("created_at", { ascending: true });
       setComments((data as unknown as CommentWithAuthor[]) || []);
@@ -175,7 +175,7 @@ export function MemeCard({ post, onUpdated, onDeleted, onTagClick }: MemeCardPro
           user_id: user.id,
           body: commentBody.trim(),
         })
-        .select("*, author:profiles(id, username, display_name, avatar_url)")
+        .select("*, author:profiles!comments_user_id_fkey(id, username, display_name, avatar_url)")
         .single();
       if (!error && data) {
         setComments((prev) => [...prev, data as unknown as CommentWithAuthor]);

@@ -38,7 +38,7 @@ export default function BookmarksPage() {
       .from("posts")
       .select(
         `*,
-         author:profiles(id, username, display_name, avatar_url, role),
+         author:profiles!posts_author_id_fkey(id, username, display_name, avatar_url, role),
          reactions(*),
          comments(count)`
       )

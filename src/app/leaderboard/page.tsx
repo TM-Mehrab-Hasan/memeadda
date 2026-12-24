@@ -30,7 +30,7 @@ export default function LeaderboardPage() {
     const supabase = createClient();
     supabase
       .from("posts")
-      .select("id, author_id, author:profiles(id, username, display_name), reactions(id)")
+      .select("id, author_id, author:profiles!posts_author_id_fkey(id, username, display_name), reactions(id)")
       .then(({ data }) => {
         const map = new Map<string, LeaderRow>();
         for (const row of (data as unknown as Array<{

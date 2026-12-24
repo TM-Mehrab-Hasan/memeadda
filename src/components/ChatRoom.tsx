@@ -47,7 +47,7 @@ export function ChatRoom({ conversationId, title, subtitle }: ChatRoomProps) {
       .from("messages")
       .select(
         `*,
-         sender:profiles(id, username, display_name, avatar_url),
+         sender:profiles!messages_sender_id_fkey(id, username, display_name, avatar_url),
          shared_post:posts(id, type, visibility, caption, drive_file_id, mime_type, external_url, og_title, og_image, og_site_name)`
       )
       .eq("conversation_id", conversationId)
@@ -81,7 +81,7 @@ export function ChatRoom({ conversationId, title, subtitle }: ChatRoomProps) {
             .from("messages")
             .select(
               `*,
-               sender:profiles(id, username, display_name, avatar_url),
+               sender:profiles!messages_sender_id_fkey(id, username, display_name, avatar_url),
                shared_post:posts(id, type, visibility, caption, drive_file_id, mime_type, external_url, og_title, og_image, og_site_name)`
             )
             .eq("id", insertedId)

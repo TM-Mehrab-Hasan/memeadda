@@ -41,7 +41,7 @@ export function FeedView() {
         .from("posts")
         .select(
           `*,
-           author:profiles(id, username, display_name, avatar_url, role),
+           author:profiles!posts_author_id_fkey(id, username, display_name, avatar_url, role),
            reactions(*),
            comments(count)`
         )
@@ -280,7 +280,7 @@ export function FeedView() {
           <p className="mt-1 text-xs text-slate-500">
             {profile?.is_member
               ? "Drop the first meme above—paste an image, upload a video, or share a link!"
-              : "Sign in with your Group Invite Code to see Private squad memes and start posting."}
+              : "Sign in to see Private squad memes and start posting."}
           </p>
         </div>
       ) : (
