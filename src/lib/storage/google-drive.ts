@@ -1,5 +1,6 @@
 let cachedToken: { token: string; expiresAt: number } | null = null;
 let cachedGlobalFolderId: string | null = null;
+const inFlightUserFolders = new Map<string, Promise<string>>();
 
 export function isGoogleDriveConfigured() {
   return Boolean(
@@ -106,44 +107,57 @@ export async function ensureGlobalMemeAddaFolder(): Promise<string> {
  */
 export async function ensureUserDriveFolder(username: string): Promise<string> {
   const safeUsername = username.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "") || "memer";
-  const parentId = await ensureGlobalMemeAddaFolder();
-  const token = await getDriveAccessToken();
 
-  const q = encodeURIComponent(
-    `mimeType='application/vnd.google-apps.folder' and name='${escapeDriveQuery(safeUsername)}' and '${escapeDriveQuery(parentId)}' in parents and trashed=false`
-  );
+  const existingPromise = inFlightUserFolders.get(safeUsername);
+  if (existingPromise) return existingPromise;
 
-  const searchRes = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=1`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
+  const task = (async () => {
+    const parentId = await ensureGlobalMemeAddaFolder();
+    const token = await getDriveAccessToken();
 
-  if (searchRes.ok) {
-    const data = (await searchRes.json()) as { files?: Array<{ id: string }> };
-    if (data.files?.[0]?.id) {
-      return data.files[0].id;
+    const q = encodeURIComponent(
+      `mimeType='application/vnd.google-apps.folder' and name='${escapeDriveQuery(safeUsername)}' and '${escapeDriveQuery(parentId)}' in parents and trashed=false`
+    );
+
+    const searchRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=1`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+
+    if (searchRes.ok) {
+      const data = (await searchRes.json()) as { files?: Array<{ id: string }> };
+      if (data.files?.[0]?.id) {
+        return data.files[0].id;
+      }
     }
+
+    const createRes = await fetch("https://www.googleapis.com/drive/v3/files?fields=id", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: safeUsername,
+        mimeType: "application/vnd.google-apps.folder",
+        parents: [parentId],
+      }),
+    });
+
+    if (!createRes.ok) {
+      throw new Error(`Failed to create user Drive folder: ${await createRes.text()}`);
+    }
+
+    const created = (await createRes.json()) as { id: string };
+    return created.id;
+  })();
+
+  inFlightUserFolders.set(safeUsername, task);
+  try {
+    return await task;
+  } finally {
+    inFlightUserFolders.delete(safeUsername);
   }
-
-  const createRes = await fetch("https://www.googleapis.com/drive/v3/files?fields=id", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      name: safeUsername,
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [parentId],
-    }),
-  });
-
-  if (!createRes.ok) {
-    throw new Error(`Failed to create user Drive folder: ${await createRes.text()}`);
-  }
-
-  const created = (await createRes.json()) as { id: string };
-  return created.id;
 }
 
 export async function createResumableUploadSession(params: {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import type { User } from "@supabase/supabase-js";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type { Profile } from "@/types/database";
@@ -34,6 +34,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [members, setMembers] = useState<Profile[]>([]);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const ensuredFolderForRef = useRef<string | null>(null);
 
   const loadProfileAndMembers = useCallback(
     async (currentUser: User | null) => {
@@ -62,8 +63,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMembers((allMembers as Profile[]) || []);
       setLoading(false);
 
-      // Automatically ensure MemeAdda/<username> Drive folder exists on first login
-      if (myProfile && !(myProfile as Profile).drive_folder_id) {
+      // Automatically ensure personal storage folder exists once on first login
+      if (
+        myProfile &&
+        !(myProfile as Profile).drive_folder_id &&
+        ensuredFolderForRef.current !== currentUser.id
+      ) {
+        ensuredFolderForRef.current = currentUser.id;
         fetch("/api/drive/ensure-folder", { method: "POST" }).catch(() => {});
       }
     },
