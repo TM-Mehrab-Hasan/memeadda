@@ -227,7 +227,7 @@ export function ChatRoom({ conversationId, title, subtitle }: ChatRoomProps) {
   const typingNames = Object.values(typingUsers);
 
   return (
-    <div className="flex h-[calc(100vh-8.5rem)] lg:h-[calc(100vh-6rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#11192c] shadow-sm dark:shadow-none">
+    <div className="flex h-[calc(100vh-10rem)] lg:h-[calc(100vh-7.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#11192c] shadow-sm dark:shadow-none">
       {/* Chat Header */}
       <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80 px-4 py-3">
         <div>

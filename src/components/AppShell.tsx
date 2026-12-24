@@ -56,7 +56,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 dark:bg-[#0b1120] dark:text-slate-100 pb-16 lg:pb-0 transition-colors">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 dark:border-slate-800/80 bg-white/90 dark:bg-[#0b1120]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0b1120] shadow-xs">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
           <Link href="/" className="flex items-center gap-2.5 group">
             <img

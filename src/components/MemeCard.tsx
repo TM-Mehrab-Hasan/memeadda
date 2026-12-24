@@ -101,33 +101,53 @@ export function MemeCard({ post, onUpdated, onDeleted, onTagClick }: MemeCardPro
   async function toggleReaction(emoji: string) {
     if (!user || !profile?.is_member) return;
     const supabase = createClient();
-    const existing = reactions.find((r) => r.user_id === user.id && r.emoji === emoji);
 
-    if (existing) {
-      setReactions((prev) => prev.filter((r) => r.id !== existing.id));
-      await supabase.from("reactions").delete().eq("id", existing.id);
-    } else {
-      const optimisticId = `temp-${Date.now()}`;
-      setReactions((prev) => [
-        ...prev,
-        {
-          id: optimisticId,
-          post_id: post.id,
-          user_id: user.id,
-          emoji,
-          created_at: new Date().toISOString(),
-        },
-      ]);
-      const { data } = await supabase
+    // Facebook-style: each user can have AT MOST ONE reaction per post
+    const myExisting = reactions.filter((r) => r.user_id === user.id);
+    const sameEmoji = myExisting.find((r) => r.emoji === emoji);
+
+    // Clicking the same emoji again removes it
+    if (sameEmoji) {
+      setReactions((prev) => prev.filter((r) => r.user_id !== user.id));
+      await supabase
         .from("reactions")
-        .insert({ post_id: post.id, user_id: user.id, emoji })
-        .select("*")
-        .single();
-      if (data) {
-        setReactions((prev) =>
-          prev.map((r) => (r.id === optimisticId ? (data as typeof r) : r))
-        );
-      }
+        .delete()
+        .eq("post_id", post.id)
+        .eq("user_id", user.id);
+      return;
+    }
+
+    // Otherwise replace any previous reaction by this user with the new emoji
+    const optimisticId = `temp-${Date.now()}`;
+    setReactions((prev) => [
+      ...prev.filter((r) => r.user_id !== user.id),
+      {
+        id: optimisticId,
+        post_id: post.id,
+        user_id: user.id,
+        emoji,
+        created_at: new Date().toISOString(),
+      },
+    ]);
+
+    if (myExisting.length > 0) {
+      await supabase
+        .from("reactions")
+        .delete()
+        .eq("post_id", post.id)
+        .eq("user_id", user.id);
+    }
+
+    const { data } = await supabase
+      .from("reactions")
+      .insert({ post_id: post.id, user_id: user.id, emoji })
+      .select("*")
+      .single();
+
+    if (data) {
+      setReactions((prev) =>
+        prev.map((r) => (r.id === optimisticId ? (data as typeof r) : r))
+      );
     }
   }
 
