@@ -8,19 +8,18 @@ create extension if not exists "pgcrypto";
 
 -- 2. Tables
 create table if not exists public.profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  username text unique not null,
-  display_name text not null,
-  avatar_url text,
-  bio text default '',
-  role text not null default 'member' check (role in ('admin', 'member')),
-  is_member boolean not null default false,
-  drive_folder_id text,
-  created_at timestamptz not null default now()
+    id uuid primary key references auth.users (id) on delete cascade,
+    username text unique not null,
+    display_name text not null,
+    avatar_url text,
+    bio text default '',
+    role text not null default 'member' check (role in ('admin', 'member')),
+    is_member boolean not null default false,
+    drive_folder_id text,
+    created_at timestamptz not null default now()
 );
 
-create unique index if not exists profiles_username_lower_idx
-  on public.profiles (lower(username));
+create unique index if not exists profiles_username_lower_idx on public.profiles (lower(username));
 
 create table if not exists public.group_settings (
     key text primary key,
