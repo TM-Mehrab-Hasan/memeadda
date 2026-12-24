@@ -11,8 +11,8 @@ import {
   AtSign,
   CheckCircle2,
   XCircle,
-  KeyRound,
   RefreshCw,
+  MailCheck,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
@@ -44,7 +44,7 @@ export default function AuthPage() {
   const configured = isSupabaseConfigured();
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [step, setStep] = useState<"credentials" | "otp">("credentials");
+  const [step, setStep] = useState<"credentials" | "check-email">("credentials");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -54,10 +54,7 @@ export default function AuthPage() {
     "idle" | "checking" | "available" | "taken" | "invalid"
   >("idle");
 
-  // OTP state
-  const [otpCode, setOtpCode] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -91,7 +88,7 @@ export default function AuthPage() {
     return () => clearTimeout(timer);
   }, [username, mode, configured]);
 
-  // Resend OTP cooldown timer
+  // Resend cooldown timer
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const t = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
@@ -110,7 +107,7 @@ export default function AuthPage() {
     setInfo("");
 
     if (!configured) {
-      setError("Supabase is not configured yet. Follow SETUP_GUIDE.md first.");
+      setError("Authentication is not configured yet.");
       return;
     }
 
@@ -129,7 +126,6 @@ export default function AuthPage() {
 
       setLoading(true);
       try {
-        // Double-check uniqueness right before signup
         const { data: available } = await supabase.rpc("is_username_available", {
           candidate: cleanedUsername,
         });
@@ -155,12 +151,8 @@ export default function AuthPage() {
         if (data.session) {
           await ensureFolderAndRedirect();
         } else {
-          // Supports both Supabase's default confirmation link AND 6-digit OTP (when custom SMTP is set)
-          setStep("otp");
+          setStep("check-email");
           setResendCooldown(30);
-          setInfo(
-            `Check ${email.trim()}! Click the "Confirm email address" link in the email—or enter the 6-digit OTP code below if you enabled OTP templates.`
-          );
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Signup failed");
@@ -182,10 +174,7 @@ export default function AuthPage() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Sign in failed";
       if (msg.toLowerCase().includes("email not confirmed")) {
-        setStep("otp");
-        setInfo(
-          "Your email isn't confirmed yet. Enter the OTP code from your email (or click Resend)."
-        );
+        setStep("check-email");
       } else {
         setError(msg);
       }
@@ -194,30 +183,7 @@ export default function AuthPage() {
     }
   }
 
-  async function handleVerifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    setInfo("");
-    if (!otpCode.trim()) return;
-
-    setLoading(true);
-    try {
-      const supabase = createClient();
-      const { error: err } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: otpCode.trim(),
-        type: "signup",
-      });
-      if (err) throw err;
-      await ensureFolderAndRedirect();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid or expired OTP code");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleResendOtp() {
+  async function handleResendConfirmation() {
     if (resendCooldown > 0) return;
     setError("");
     setInfo("");
@@ -225,19 +191,22 @@ export default function AuthPage() {
     const { error: err } = await supabase.auth.resend({
       type: "signup",
       email: email.trim(),
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
+      },
     });
     if (err) {
       setError(err.message);
     } else {
       setResendCooldown(30);
-      setInfo(`A fresh OTP code has been sent to ${email.trim()}.`);
+      setInfo(`A fresh confirmation link has been sent to ${email.trim()}.`);
     }
   }
 
   async function handleGoogleLogin() {
     setError("");
     if (!configured) {
-      setError("Supabase is not configured yet. Follow SETUP_GUIDE.md first.");
+      setError("Authentication is not configured yet.");
       return;
     }
     const supabase = createClient();
@@ -257,7 +226,7 @@ export default function AuthPage() {
         className="mb-6 inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition"
       >
         <ArrowLeft className="h-4 w-4" />
-        Back to Public Feed
+        Back to Feed
       </Link>
 
       <div className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11192c] p-7 shadow-xl dark:shadow-2xl">
@@ -268,40 +237,31 @@ export default function AuthPage() {
             className="mb-3 h-16 w-16 rounded-2xl object-cover ring-2 ring-indigo-500/40"
           />
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {step === "otp"
-              ? "Confirm Your Email"
+            {step === "check-email"
+              ? "Check Your Email"
               : mode === "signin"
               ? "Welcome back to MemeAdda"
               : "Join MemeAdda"}
           </h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {step === "otp"
-              ? `Enter the OTP code sent to ${email}`
+            {step === "check-email"
+              ? `We sent a confirmation link to ${email}`
               : mode === "signin"
-              ? "Sign in to access private memes, group chat & DMs."
-              : "Pick a unique username, confirm your email with OTP, and join the squad."}
+              ? "Sign in to post memes, chat with the squad, and send DMs."
+              : "Create your account to join MemeAdda right away."}
           </p>
         </div>
 
-        {step === "otp" ? (
-          <form onSubmit={handleVerifyOtp} className="space-y-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Email OTP Code
-              </label>
-              <div className="relative">
-                <KeyRound className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400 dark:text-slate-500" />
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\s+/g, ""))}
-                  placeholder="Enter 6-digit OTP code"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/80 py-2.5 pl-9 pr-3 text-center text-base font-mono tracking-widest text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
+        {step === "check-email" ? (
+          <div className="space-y-4 text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+              <MailCheck className="h-7 w-7" />
             </div>
+
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              Open your inbox and click <strong>Confirm email address</strong>. You&apos;ll be
+              signed in and redirected straight to <strong>MemeAdda</strong> automatically!
+            </p>
 
             {error && (
               <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300">
@@ -315,39 +275,30 @@ export default function AuthPage() {
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={loading || otpCode.length < 6}
-              className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition cursor-pointer"
-            >
-              {loading ? "Verifying..." : "Verify Email & Continue"}
-            </button>
-
-            <div className="flex items-center justify-between pt-1 text-xs">
+            <div className="flex items-center justify-between pt-2 text-xs">
               <button
                 type="button"
                 onClick={() => {
                   setStep("credentials");
-                  setOtpCode("");
                   setError("");
                   setInfo("");
                 }}
                 className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
               >
-                ← Change email
+                ← Back to Sign In
               </button>
 
               <button
                 type="button"
                 disabled={resendCooldown > 0}
-                onClick={handleResendOtp}
+                onClick={handleResendConfirmation}
                 className="inline-flex items-center gap-1 font-medium text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50 cursor-pointer"
               >
                 <RefreshCw className="h-3 w-3" />
-                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend OTP"}
+                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend link"}
               </button>
             </div>
-          </form>
+          </div>
         ) : (
           <>
             <button

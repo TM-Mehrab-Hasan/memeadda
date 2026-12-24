@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import {
   ensureUserDriveFolder,
@@ -8,40 +9,52 @@ import {
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
+  const tokenHash = searchParams.get("token_hash");
+  const type = searchParams.get("type") as EmailOtpType | null;
   const next = searchParams.get("next") ?? "/";
 
+  const supabase = await createClient();
+  let authenticated = false;
+
   if (code) {
-    const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
-      // Automatically create MemeAdda/<username> folder in Google Drive on first Google signup/login
-      if (isGoogleDriveConfigured()) {
-        try {
-          const {
-            data: { user },
-          } = await supabase.auth.getUser();
-          if (user) {
-            const { data: profile } = await supabase
+    if (!error) authenticated = true;
+  } else if (tokenHash && type) {
+    const { error } = await supabase.auth.verifyOtp({
+      token_hash: tokenHash,
+      type,
+    });
+    if (!error) authenticated = true;
+  }
+
+  if (authenticated) {
+    // Automatically ensure the user's personal storage folder exists on first login
+    if (isGoogleDriveConfigured()) {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          const { data: profile } = await supabase
+            .from("profiles")
+            .select("username, drive_folder_id")
+            .eq("id", user.id)
+            .maybeSingle();
+
+          if (profile && !profile.drive_folder_id && profile.username) {
+            const folderId = await ensureUserDriveFolder(profile.username);
+            await supabase
               .from("profiles")
-              .select("username, drive_folder_id")
-              .eq("id", user.id)
-              .maybeSingle();
-
-            if (profile && !profile.drive_folder_id && profile.username) {
-              const folderId = await ensureUserDriveFolder(profile.username);
-              await supabase
-                .from("profiles")
-                .update({ drive_folder_id: folderId })
-                .eq("id", user.id);
-            }
+              .update({ drive_folder_id: folderId })
+              .eq("id", user.id);
           }
-        } catch {
-          // Non-blocking: AuthProvider and upload/init will retry if Drive was briefly unavailable
         }
+      } catch {
+        // Non-blocking fallback
       }
-
-      return NextResponse.redirect(`${origin}${next}`);
     }
+
+    return NextResponse.redirect(`${origin}${next}`);
   }
 
   return NextResponse.redirect(`${origin}/auth`);

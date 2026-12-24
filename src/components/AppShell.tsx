@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -12,7 +12,6 @@ import {
   User as UserIcon,
   LogOut,
   LogIn,
-  KeyRound,
   Shield,
   Sparkles,
   Sun,
@@ -26,13 +25,8 @@ import { getInitials } from "@/lib/utils";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, profile, members, onlineUserIds, configured, refreshProfile, signOut } =
-    useAuth();
+  const { user, profile, members, onlineUserIds, configured, signOut } = useAuth();
   const { theme, toggleTheme } = useTheme();
-
-  const [inviteCode, setInviteCode] = useState("");
-  const [joinError, setJoinError] = useState("");
-  const [joining, setJoining] = useState(false);
 
   const navItems = [
     { href: "/", label: "Meme Feed", icon: Home, memberOnly: false },
@@ -45,31 +39,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? [{ href: "/admin", label: "Admin Panel", icon: Shield, memberOnly: true }]
       : []),
   ];
-
-  async function handleJoinWithCode(e: React.FormEvent) {
-    e.preventDefault();
-    setJoinError("");
-    if (!inviteCode.trim()) return;
-    setJoining(true);
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase.rpc("join_group_with_code", {
-        code: inviteCode.trim(),
-      });
-      if (error) throw error;
-      const result = data as { ok: boolean; error?: string };
-      if (!result?.ok) {
-        setJoinError(result?.error || "Invalid invite code");
-      } else {
-        setInviteCode("");
-        await refreshProfile();
-      }
-    } catch (err) {
-      setJoinError(err instanceof Error ? err.message : "Could not join group");
-    } finally {
-      setJoining(false);
-    }
-  }
 
   async function openDirectMessage(otherUserId: string) {
     try {
@@ -174,40 +143,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Invite Code Gate Banner for signed-in users who haven't joined the group yet */}
-      {configured && user && profile && !profile.is_member && (
-        <div className="border-b border-indigo-500/30 bg-indigo-50 dark:bg-indigo-950/50 px-4 py-3">
-          <form
-            onSubmit={handleJoinWithCode}
-            className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2 text-sm text-indigo-900 dark:text-indigo-200">
-              <KeyRound className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0" />
-              <span>
-                Enter your <strong>MemeAdda Invite Code</strong> (or ask an admin to approve you):
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value)}
-                placeholder="Enter invite code"
-                className="w-40 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={joining}
-                className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
-              >
-                {joining ? "Joining..." : "Unlock"}
-              </button>
-            </div>
-            {joinError && <p className="w-full text-xs text-rose-500 dark:text-rose-400">{joinError}</p>}
-          </form>
-        </div>
-      )}
-
       {/* Main 3-Column Facebook-Mini Layout */}
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 pt-5 lg:grid-cols-12">
         {/* Left Navigation Sidebar (Desktop) */}
@@ -218,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 const Icon = item.icon;
                 const active =
                   item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-                const locked = item.memberOnly && !profile?.is_member;
+                const locked = item.memberOnly && !user;
 
                 return (
                   <Link
@@ -236,7 +171,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </span>
                     {locked && (
                       <span className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                        Members
+                        Sign In
                       </span>
                     )}
                   </Link>
@@ -274,10 +209,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </div>
 
-              {!profile?.is_member ? (
+              {!user ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Sign in with your Group Invite Code to see who&apos;s online and start 1-on-1
-                  DMs.
+                  Sign in to see who&apos;s online and start 1-on-1 DMs with the squad.
                 </p>
               ) : members.length === 0 ? (
                 <p className="text-xs text-slate-500">No members yet.</p>
@@ -339,7 +273,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           const Icon = item.icon;
           const active =
             item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-          const locked = item.memberOnly && !profile?.is_member;
+          const locked = item.memberOnly && !user;
           return (
             <Link
               key={item.href}
