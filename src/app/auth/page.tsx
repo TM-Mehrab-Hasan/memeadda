@@ -143,6 +143,7 @@ export default function AuthPage() {
           email: email.trim(),
           password,
           options: {
+            emailRedirectTo: `${window.location.origin}/auth/callback`,
             data: {
               full_name: displayName.trim() || cleanedUsername,
               username: cleanedUsername,
@@ -154,11 +155,11 @@ export default function AuthPage() {
         if (data.session) {
           await ensureFolderAndRedirect();
         } else {
-          // Email OTP confirmation flow
+          // Supports both Supabase's default confirmation link AND 6-digit OTP (when custom SMTP is set)
           setStep("otp");
           setResendCooldown(30);
           setInfo(
-            `We sent a verification OTP code to ${email.trim()}. Enter it below to confirm your email.`
+            `Check ${email.trim()}! Click the "Confirm email address" link in the email—or enter the 6-digit OTP code below if you enabled OTP templates.`
           );
         }
       } catch (err) {
