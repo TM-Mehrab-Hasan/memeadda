@@ -1,0 +1,248 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Search, Flame, Globe, Lock, X, Loader2, Shuffle } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
+import { MemeComposer } from "@/components/MemeComposer";
+import { MemeCard } from "@/components/MemeCard";
+import { createClient } from "@/lib/supabase/client";
+import type { PostType, PostWithDetails } from "@/types/database";
+
+type FeedTab = "group" | "public" | "trending";
+
+export function FeedView() {
+  const router = useRouter();
+  const { user, profile, configured } = useAuth();
+  const [tab, setTab] = useState<FeedTab>("group");
+  const [typeFilter, setTypeFilter] = useState<"all" | PostType>("all");
+  const [search, setSearch] = useState("");
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+
+  const [posts, setPosts] = useState<PostWithDetails[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const effectiveTab: FeedTab =
+    !profile?.is_member && tab === "group" ? "public" : tab;
+
+  const fetchPosts = useCallback(async () => {
+    if (!configured) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const supabase = createClient();
+
+      let query = supabase
+        .from("posts")
+        .select(
+          `*,
+           author:profiles(id, username, display_name, avatar_url, role),
+           reactions(*),
+           comments(count)`
+        )
+        .order("created_at", { ascending: false })
+        .limit(50);
+
+      if (effectiveTab === "public") {
+        query = query.eq("visibility", "public");
+      }
+      if (typeFilter !== "all") {
+        query = query.eq("type", typeFilter);
+      }
+      if (activeTag) {
+        query = query.contains("tags", [activeTag]);
+      }
+
+      const { data } = await query;
+
+      let bookmarkedSet = new Set<string>();
+      if (user && profile?.is_member) {
+        const { data: bms } = await supabase
+          .from("bookmarks")
+          .select("post_id")
+          .eq("user_id", user.id);
+        bookmarkedSet = new Set((bms || []).map((b: { post_id: string }) => b.post_id));
+      }
+
+      let mapped: PostWithDetails[] = (
+        (data as unknown as Array<Record<string, unknown>>) || []
+      ).map((row) => {
+        const commentsRel = row.comments as Array<{ count: number }> | undefined;
+        return {
+          ...(row as unknown as PostWithDetails),
+          reactions: (row.reactions as PostWithDetails["reactions"]) || [],
+          comments_count: commentsRel?.[0]?.count ?? 0,
+          is_bookmarked: bookmarkedSet.has(row.id as string),
+        };
+      });
+
+      if (search.trim()) {
+        const q = search.trim().toLowerCase();
+        mapped = mapped.filter(
+          (p) =>
+            p.caption.toLowerCase().includes(q) ||
+            (p.og_title || "").toLowerCase().includes(q) ||
+            (p.author?.display_name || "").toLowerCase().includes(q) ||
+            p.tags.some((t) => t.toLowerCase().includes(q))
+        );
+      }
+
+      if (effectiveTab === "trending") {
+        mapped.sort((a, b) => b.reactions.length - a.reactions.length);
+      }
+
+      setPosts(mapped);
+    } finally {
+      setLoading(false);
+    }
+  }, [configured, effectiveTab, typeFilter, activeTag, search, user, profile?.is_member]);
+
+  useEffect(() => {
+    fetchPosts();
+  }, [fetchPosts]);
+
+  function openRandomMeme() {
+    if (posts.length === 0) return;
+    const random = posts[Math.floor(Math.random() * posts.length)];
+    router.push(`/m/${random.id}`);
+  }
+
+  return (
+    <div>
+      {/* Meme Composer (only for verified group members) */}
+      <MemeComposer onCreated={fetchPosts} />
+
+      {/* Feed Controls */}
+      <div className="mb-4 space-y-2.5 rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#11192c] p-3 shadow-sm dark:shadow-none">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-900/80 p-1">
+            {profile?.is_member && (
+              <button
+                type="button"
+                onClick={() => setTab("group")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  effectiveTab === "group"
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                }`}
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Group Feed
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setTab("public")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                effectiveTab === "public"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5" />
+              Public
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("trending")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                effectiveTab === "trending"
+                  ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/40"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              <Flame className="h-3.5 w-3.5" />
+              Trending
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1">
+            {(["all", "image", "video", "link"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTypeFilter(t)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium capitalize transition cursor-pointer ${
+                  typeFilter === t
+                    ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 dark:bg-slate-800 dark:text-indigo-300 dark:ring-indigo-500/30"
+                    : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search memes, captions, #tags, or members..."
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 py-1.5 pl-8 pr-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          {posts.length > 1 && (
+            <button
+              type="button"
+              onClick={openRandomMeme}
+              title="Open a random meme"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 transition cursor-pointer"
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Random</span>
+            </button>
+          )}
+
+          {activeTag && (
+            <button
+              type="button"
+              onClick={() => setActiveTag(null)}
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-600/20 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-300 dark:ring-indigo-500/40 cursor-pointer"
+            >
+              #{activeTag}
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Feed List */}
+      {loading ? (
+        <div className="flex items-center justify-center py-16 text-slate-400">
+          <Loader2 className="h-6 w-6 animate-spin text-indigo-500 dark:text-indigo-400" />
+        </div>
+      ) : posts.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#11192c] p-10 text-center shadow-sm dark:shadow-none">
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+            No memes found here yet.
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {profile?.is_member
+              ? "Drop the first meme above—paste an image, upload a video, or share a link!"
+              : "Sign in with your Group Invite Code to see Private squad memes and start posting."}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {posts.map((post) => (
+            <MemeCard
+              key={post.id}
+              post={post}
+              onUpdated={fetchPosts}
+              onDeleted={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
+              onTagClick={(tag) => setActiveTag(tag)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
