@@ -25,9 +25,9 @@ export default function PrivacyPage() {
           messages within the app.
         </p>
         <p>
-          Uploaded photos and videos are stored in the group administrator&apos;s Google
-          Drive. Private memes and chat messages are restricted to verified group members.
-          You can delete your own posts, comments, or messages at any time.
+          Uploaded photos and videos are stored securely in our private cloud storage.
+          Private memes and chat messages are restricted to verified group members. You
+          can delete your own posts, comments, or messages at any time.
         </p>
       </div>
     </div>

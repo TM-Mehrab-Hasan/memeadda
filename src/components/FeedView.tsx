@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Search, Flame, Globe, Lock, X, Loader2, Shuffle } from "lucide-react";
+import { Search, Flame, Globe, Lock, X, Loader2, Shuffle, RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { MemeComposer } from "@/components/MemeComposer";
 import { MemeCard } from "@/components/MemeCard";
@@ -21,6 +21,7 @@ export function FeedView() {
 
   const [posts, setPosts] = useState<PostWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const effectiveTab: FeedTab =
     !profile?.is_member && tab === "group" ? "public" : tab;
@@ -32,6 +33,7 @@ export function FeedView() {
     }
 
     setLoading(true);
+    setLoadError("");
     try {
       const supabase = createClient();
 
@@ -56,7 +58,11 @@ export function FeedView() {
         query = query.contains("tags", [activeTag]);
       }
 
-      const { data } = await query;
+      const { data, error } = await query;
+      if (error) {
+        setLoadError(error.message);
+        return;
+      }
 
       let bookmarkedSet = new Set<string>();
       if (user && profile?.is_member) {
@@ -95,6 +101,8 @@ export function FeedView() {
       }
 
       setPosts(mapped);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load feed");
     } finally {
       setLoading(false);
     }
@@ -103,6 +111,35 @@ export function FeedView() {
   useEffect(() => {
     fetchPosts();
   }, [fetchPosts]);
+
+  // Live feed updates when anyone posts or deletes a meme
+  useEffect(() => {
+    if (!configured) return;
+    const supabase = createClient();
+    const channel = supabase
+      .channel("memeadda-feed-live")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "posts" },
+        () => {
+          fetchPosts();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [configured, fetchPosts]);
+
+  function handleCreated() {
+    if (profile?.is_member && tab !== "group") {
+      setTab("group");
+    }
+    setTypeFilter("all");
+    setActiveTag(null);
+    fetchPosts();
+  }
 
   function openRandomMeme() {
     if (posts.length === 0) return;
@@ -113,7 +150,7 @@ export function FeedView() {
   return (
     <div>
       {/* Meme Composer (only for verified group members) */}
-      <MemeComposer onCreated={fetchPosts} />
+      <MemeComposer onCreated={handleCreated} />
 
       {/* Feed Controls */}
       <div className="mb-4 space-y-2.5 rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#11192c] p-3 shadow-sm dark:shadow-none">
@@ -189,6 +226,15 @@ export function FeedView() {
             />
           </div>
 
+          <button
+            type="button"
+            onClick={fetchPosts}
+            title="Refresh feed"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-1.5 text-slate-600 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 transition cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          </button>
+
           {posts.length > 1 && (
             <button
               type="button"
@@ -213,6 +259,13 @@ export function FeedView() {
           )}
         </div>
       </div>
+
+      {/* Feed Error */}
+      {loadError && (
+        <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300">
+          Failed to load feed: {loadError}
+        </div>
+      )}
 
       {/* Feed List */}
       {loading ? (

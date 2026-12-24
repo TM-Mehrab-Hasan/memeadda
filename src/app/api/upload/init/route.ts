@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   try {
     if (!isGoogleDriveConfigured()) {
       return NextResponse.json(
-        { error: "Google Drive storage is not configured yet. Check SETUP_GUIDE.md." },
+        { error: "Media storage is not configured yet." },
         { status: 503 }
       );
     }

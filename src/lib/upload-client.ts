@@ -48,14 +48,14 @@ export async function uploadFileToDrive(
           const data = JSON.parse(xhr.responseText) as { id: string; mimeType?: string };
           resolve(data);
         } catch {
-          reject(new Error("Invalid response from Google Drive"));
+          reject(new Error("Upload failed (invalid server response)"));
         }
       } else {
-        reject(new Error(`Google Drive upload failed (HTTP ${xhr.status})`));
+        reject(new Error(`Media upload failed (HTTP ${xhr.status})`));
       }
     };
 
-    xhr.onerror = () => reject(new Error("Network error while uploading to Google Drive"));
+    xhr.onerror = () => reject(new Error("Network error while uploading media"));
     xhr.send(file);
   });
 

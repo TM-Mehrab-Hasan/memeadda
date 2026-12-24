@@ -41,6 +41,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/leaderboard", label: "Leaderboard", icon: Trophy, memberOnly: false },
     { href: "/bookmarks", label: "Saved", icon: Bookmark, memberOnly: true },
     { href: "/profile", label: "Profile", icon: UserIcon, memberOnly: true },
+    ...(profile?.role === "admin"
+      ? [{ href: "/admin", label: "Admin Panel", icon: Shield, memberOnly: true }]
+      : []),
   ];
 
   async function handleJoinWithCode(e: React.FormEvent) {
@@ -119,10 +122,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
 
             {profile?.role === "admin" && (
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/30">
+              <Link
+                href="/admin"
+                className="hidden sm:inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25 transition"
+              >
                 <Shield className="h-3 w-3" />
                 Admin
-              </span>
+              </Link>
             )}
 
             {user ? (
@@ -162,13 +168,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Setup Banner if Supabase isn't configured yet */}
       {!configured && (
         <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-center text-xs text-amber-800 dark:text-amber-200">
-          <strong>Setup Needed:</strong> Add your Supabase &amp; Google Drive keys in{" "}
+          <strong>Setup Needed:</strong> Complete your environment configuration in{" "}
           <code className="rounded bg-slate-200 dark:bg-slate-900 px-1.5 py-0.5">.env.local</code>{" "}
-          (see{" "}
-          <code className="rounded bg-slate-200 dark:bg-slate-900 px-1.5 py-0.5">
-            SETUP_GUIDE.md
-          </code>
-          ) to enable login, uploads, and live chat.
+          to enable login, uploads, and live chat.
         </div>
       )}
 
@@ -182,8 +184,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2 text-sm text-indigo-900 dark:text-indigo-200">
               <KeyRound className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0" />
               <span>
-                Enter your <strong>MemeAdda Invite Code</strong> to unlock Private Memes, Group
-                Chat &amp; DMs:
+                Enter your <strong>MemeAdda Invite Code</strong> (or ask an admin to approve you):
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -191,7 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="text"
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
-                placeholder="e.g. MEMEADDA2026"
+                placeholder="Enter invite code"
                 className="w-40 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
               />
               <button

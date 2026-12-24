@@ -306,7 +306,7 @@ export function MemeComposer({ onCreated }: { onCreated: () => void }) {
                 paste
               </p>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Photos, GIFs &amp; Videos up to 100 MB (stored directly on Google Drive)
+                Photos, GIFs &amp; Videos up to 100 MB
               </p>
               <input
                 ref={fileInputRef}
@@ -397,7 +397,7 @@ export function MemeComposer({ onCreated }: { onCreated: () => void }) {
       {submitting && uploadProgress > 0 && (
         <div className="mt-3">
           <div className="mb-1 flex justify-between text-[11px] text-indigo-600 dark:text-indigo-300">
-            <span>Uploading to Google Drive...</span>
+            <span>Uploading media...</span>
             <span>{uploadProgress}%</span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">

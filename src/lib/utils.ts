@@ -35,15 +35,9 @@ export function extractYouTubeId(url: string): string | null {
 
 export function getPostMediaUrl(
   fileId: string,
-  visibility: "public" | "private",
-  type: "image" | "video"
+  _visibility?: "public" | "private",
+  _type?: "image" | "video"
 ) {
-  if (visibility === "public") {
-    if (type === "image") {
-      return `https://lh3.googleusercontent.com/d/${fileId}=w1400`;
-    }
-    return `https://drive.google.com/file/d/${fileId}/preview`;
-  }
   return `/api/media/${fileId}`;
 }
 

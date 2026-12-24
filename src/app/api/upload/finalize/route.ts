@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   try {
     if (!isGoogleDriveConfigured()) {
       return NextResponse.json(
-        { error: "Google Drive is not configured." },
+        { error: "Media storage is not configured." },
         { status: 503 }
       );
     }

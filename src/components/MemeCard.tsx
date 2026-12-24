@@ -357,21 +357,12 @@ export function MemeCard({ post, onUpdated, onDeleted, onTagClick }: MemeCardPro
 
             {post.type === "video" && post.drive_file_id && (
               <div className="bg-slate-950">
-                {visibility === "public" ? (
-                  <iframe
-                    src={getPostMediaUrl(post.drive_file_id, "public", "video")}
-                    className="aspect-video w-full border-0"
-                    allow="autoplay; fullscreen"
-                    allowFullScreen
-                  />
-                ) : (
-                  <video
-                    src={getPostMediaUrl(post.drive_file_id, "private", "video")}
-                    controls
-                    playsInline
-                    className="max-h-[540px] w-full bg-black"
-                  />
-                )}
+                <video
+                  src={getPostMediaUrl(post.drive_file_id, visibility, "video")}
+                  controls
+                  playsInline
+                  className="max-h-[540px] w-full bg-black"
+                />
               </div>
             )}
 
