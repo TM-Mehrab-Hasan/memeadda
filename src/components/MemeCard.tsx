@@ -41,7 +41,7 @@ interface MemeCardProps {
 }
 
 export function MemeCard({ post, onUpdated, onDeleted, onTagClick }: MemeCardProps) {
-  const { user, profile, members } = useAuth();
+  const { user, profile, members, partnerIds } = useAuth();
   const [visibility, setVisibility] = useState(post.visibility);
   const [togglingVis, setTogglingVis] = useState(false);
 
@@ -274,7 +274,7 @@ export function MemeCard({ post, onUpdated, onDeleted, onTagClick }: MemeCardPro
     post.type === "image" && post.drive_file_id
       ? getPostMediaUrl(post.drive_file_id, visibility, "image")
       : null;
-  const otherMembers = members.filter((m) => m.id !== user?.id);
+  const otherMembers = members.filter((m) => m.id !== user?.id && partnerIds.has(m.id));
 
   return (
     <>
@@ -309,35 +309,42 @@ export function MemeCard({ post, onUpdated, onDeleted, onTagClick }: MemeCardPro
               </span>
             )}
 
-            <button
-              type="button"
-              onClick={canManage ? toggleVisibility : undefined}
-              disabled={!canManage || togglingVis}
-              title={
-                canManage
-                  ? "Click to toggle Private / Public visibility"
-                  : visibility === "private"
-                  ? "Private to MemeAdda members"
-                  : "Public meme"
-              }
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                visibility === "private"
-                  ? "bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800/90 dark:text-slate-300 dark:ring-slate-700"
-                  : "bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/40"
-              } ${canManage ? "cursor-pointer hover:brightness-95 dark:hover:brightness-110" : "cursor-default"}`}
-            >
-              {visibility === "private" ? (
-                <>
-                  <Lock className="h-3 w-3 text-indigo-500 dark:text-indigo-400" />
-                  Private
-                </>
-              ) : (
-                <>
-                  <Globe className="h-3 w-3 text-amber-500 dark:text-amber-400" />
-                  Public
-                </>
-              )}
-            </button>
+            {visibility === "group" ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-500/15 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-200 dark:ring-indigo-500/30">
+                <Users className="h-3 w-3" />
+                {post.group?.name || "Group"}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={canManage ? toggleVisibility : undefined}
+                disabled={!canManage || togglingVis}
+                title={
+                  canManage
+                    ? "Click to switch between Public and Only Me (Private)"
+                    : visibility === "private"
+                    ? "Only visible to you"
+                    : "Public meme"
+                }
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                  visibility === "private"
+                    ? "bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800/90 dark:text-slate-300 dark:ring-slate-700"
+                    : "bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/40"
+                } ${canManage ? "cursor-pointer hover:brightness-95 dark:hover:brightness-110" : "cursor-default"}`}
+              >
+                {visibility === "private" ? (
+                  <>
+                    <Lock className="h-3 w-3 text-indigo-500 dark:text-indigo-400" />
+                    Only Me
+                  </>
+                ) : (
+                  <>
+                    <Globe className="h-3 w-3 text-amber-500 dark:text-amber-400" />
+                    Public
+                  </>
+                )}
+              </button>
+            )}
 
             {canManage && (
               <button

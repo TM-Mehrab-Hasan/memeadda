@@ -9,12 +9,12 @@ import { MemeCard } from "@/components/MemeCard";
 import { createClient } from "@/lib/supabase/client";
 import type { PostType, PostWithDetails } from "@/types/database";
 
-type FeedTab = "group" | "public" | "trending";
+type FeedTab = "all" | "only_me" | "trending";
 
 export function FeedView() {
   const router = useRouter();
   const { user, profile, configured } = useAuth();
-  const [tab, setTab] = useState<FeedTab>("group");
+  const [tab, setTab] = useState<FeedTab>("all");
   const [typeFilter, setTypeFilter] = useState<"all" | PostType>("all");
   const [search, setSearch] = useState("");
   const [activeTag, setActiveTag] = useState<string | null>(null);
@@ -23,8 +23,7 @@ export function FeedView() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
-  const effectiveTab: FeedTab =
-    !profile?.is_member && tab === "group" ? "public" : tab;
+  const effectiveTab: FeedTab = !user && tab === "only_me" ? "all" : tab;
 
   const fetchPosts = useCallback(async () => {
     if (!configured) {
@@ -42,14 +41,17 @@ export function FeedView() {
         .select(
           `*,
            author:profiles!posts_author_id_fkey(id, username, display_name, avatar_url, role),
+           group:groups(id, name),
            reactions(*),
            comments(count)`
         )
         .order("created_at", { ascending: false })
         .limit(50);
 
-      if (effectiveTab === "public") {
-        query = query.eq("visibility", "public");
+      if (effectiveTab === "only_me" && user) {
+        query = query.eq("visibility", "private").eq("author_id", user.id);
+      } else if (effectiveTab === "all") {
+        query = query.in("visibility", ["public", "group"]);
       }
       if (typeFilter !== "all") {
         query = query.eq("type", typeFilter);
@@ -133,9 +135,6 @@ export function FeedView() {
   }, [configured, fetchPosts]);
 
   function handleCreated() {
-    if (profile?.is_member && tab !== "group") {
-      setTab("group");
-    }
     setTypeFilter("all");
     setActiveTag(null);
     fetchPosts();
@@ -156,32 +155,32 @@ export function FeedView() {
       <div className="mb-4 space-y-2.5 rounded-2xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#11192c] p-3 shadow-sm dark:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-900/80 p-1">
-            {profile?.is_member && (
-              <button
-                type="button"
-                onClick={() => setTab("group")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                  effectiveTab === "group"
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                }`}
-              >
-                <Lock className="h-3.5 w-3.5" />
-                Group Feed
-              </button>
-            )}
             <button
               type="button"
-              onClick={() => setTab("public")}
+              onClick={() => setTab("all")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                effectiveTab === "public"
+                effectiveTab === "all"
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
               }`}
             >
               <Globe className="h-3.5 w-3.5" />
-              Public
+              Feed
             </button>
+            {user && (
+              <button
+                type="button"
+                onClick={() => setTab("only_me")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  effectiveTab === "only_me"
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                }`}
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Only Me
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setTab("trending")}

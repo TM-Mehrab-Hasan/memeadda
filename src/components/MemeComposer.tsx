@@ -24,15 +24,24 @@ interface OgPreview {
   og_site_name: string | null;
 }
 
-export function MemeComposer({ onCreated }: { onCreated: () => void }) {
-  const { user, profile } = useAuth();
+export function MemeComposer({
+  onCreated,
+  defaultGroupId = null,
+}: {
+  onCreated: () => void;
+  defaultGroupId?: string | null;
+}) {
+  const { user, profile, myGroups } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [caption, setCaption] = useState("");
   const [tagsRaw, setTagsRaw] = useState("");
   const [showTags, setShowTags] = useState(false);
   const [showLinkInput, setShowLinkInput] = useState(false);
-  const [visibility, setVisibility] = useState<PostVisibility>("private");
+  const [visibility, setVisibility] = useState<PostVisibility>(
+    defaultGroupId ? "group" : "public"
+  );
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(defaultGroupId || "");
   const [isNsfw, setIsNsfw] = useState(false);
   const [dragging, setDragging] = useState(false);
 
@@ -133,7 +142,7 @@ export function MemeComposer({ onCreated }: { onCreated: () => void }) {
         const mediaType = file.type.startsWith("video/") ? "video" : "image";
         const { fileId, mimeType } = await uploadFileToDrive(
           file,
-          visibility,
+          visibility === "public" ? "public" : "private",
           setUploadProgress
         );
 
@@ -141,6 +150,7 @@ export function MemeComposer({ onCreated }: { onCreated: () => void }) {
           author_id: user!.id,
           type: mediaType,
           visibility,
+          group_id: visibility === "group" && selectedGroupId ? selectedGroupId : null,
           caption: caption.trim(),
           drive_file_id: fileId,
           mime_type: mimeType,
@@ -164,6 +174,7 @@ export function MemeComposer({ onCreated }: { onCreated: () => void }) {
           author_id: user!.id,
           type: "link",
           visibility,
+          group_id: visibility === "group" && selectedGroupId ? selectedGroupId : null,
           caption: caption.trim(),
           external_url: externalUrl.trim(),
           og_title: preview?.og_title || null,
@@ -422,28 +433,38 @@ export function MemeComposer({ onCreated }: { onCreated: () => void }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setVisibility(visibility === "private" ? "public" : "private")}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
-              visibility === "private"
-                ? "bg-slate-100 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700"
-                : "bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/40"
-            }`}
-            title="Switch between Private (Group Only) and Public"
-          >
-            {visibility === "private" ? (
-              <>
-                <Lock className="h-3 w-3 text-indigo-500 dark:text-indigo-400" />
-                Private
-              </>
-            ) : (
-              <>
-                <Globe className="h-3 w-3 text-amber-500 dark:text-amber-400" />
-                Public
-              </>
-            )}
-          </button>
+          {!defaultGroupId && (
+            <select
+              value={visibility === "group" ? `group:${selectedGroupId}` : visibility}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val.startsWith("group:")) {
+                  setVisibility("group");
+                  setSelectedGroupId(val.slice(6));
+                } else {
+                  setVisibility(val as PostVisibility);
+                  setSelectedGroupId("");
+                }
+              }}
+              aria-label="Post audience"
+              className="rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-none cursor-pointer"
+            >
+              <option value="public">🌐 Public</option>
+              <option value="private">🔒 Only Me (Private)</option>
+              {myGroups.map((g) => (
+                <option key={g.id} value={`group:${g.id}`}>
+                  👥 {g.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {defaultGroupId && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-500/15 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+              <Lock className="h-3 w-3" />
+              Group Only
+            </span>
+          )}
 
           <button
             type="submit"

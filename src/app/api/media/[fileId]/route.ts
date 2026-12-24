@@ -26,28 +26,28 @@ export async function GET(
 
     let allowed = false;
 
-    if (user) {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("is_member")
-        .eq("id", user.id)
-        .single();
-      if (profile?.is_member) {
-        allowed = true;
-      }
+    // RLS on posts already enforces: public -> anyone, private -> author only, group -> group members only
+    const { data: accessiblePost } = await supabase
+      .from("posts")
+      .select("id")
+      .eq("drive_file_id", fileId)
+      .limit(1)
+      .maybeSingle();
+
+    if (accessiblePost) {
+      allowed = true;
     }
 
-    // Guests can only fetch media that belongs to an explicitly public post
-    if (!allowed) {
-      const { data: publicPost } = await supabase
-        .from("posts")
+    // Also allow if the file belongs to a chat message the current user can read via RLS
+    if (!allowed && user) {
+      const { data: accessibleMsg } = await supabase
+        .from("messages")
         .select("id")
         .eq("drive_file_id", fileId)
-        .eq("visibility", "public")
         .limit(1)
         .maybeSingle();
 
-      if (publicPost) {
+      if (accessibleMsg) {
         allowed = true;
       }
     }

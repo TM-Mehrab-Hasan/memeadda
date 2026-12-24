@@ -24,7 +24,7 @@ interface ChatRoomProps {
 }
 
 export function ChatRoom({ conversationId, title, subtitle }: ChatRoomProps) {
-  const { user, profile } = useAuth();
+  const { user, profile, refreshUnreadMessages } = useAuth();
   const [messages, setMessages] = useState<MessageWithSender[]>([]);
   const [loading, setLoading] = useState(true);
   const [body, setBody] = useState("");
@@ -56,7 +56,17 @@ export function ChatRoom({ conversationId, title, subtitle }: ChatRoomProps) {
 
     setMessages((data as unknown as MessageWithSender[]) || []);
     setLoading(false);
-  }, [conversationId]);
+
+    // Mark conversation as read so Messages (N) badge clears
+    if (user) {
+      await supabase
+        .from("conversation_participants")
+        .update({ last_read_at: new Date().toISOString() })
+        .eq("conversation_id", conversationId)
+        .eq("user_id", user.id);
+      refreshUnreadMessages();
+    }
+  }, [conversationId, user, refreshUnreadMessages]);
 
   useEffect(() => {
     setLoading(true);

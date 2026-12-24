@@ -35,7 +35,7 @@ export function extractYouTubeId(url: string): string | null {
 
 export function getPostMediaUrl(
   fileId: string,
-  _visibility?: "public" | "private",
+  _visibility?: "public" | "private" | "group",
   _type?: "image" | "video"
 ) {
   return `/api/media/${fileId}`;

@@ -1,9 +1,23 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+} from "react";
 import type { User } from "@supabase/supabase-js";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import type { Profile } from "@/types/database";
+import type { Group, NotificationItem, Profile } from "@/types/database";
+
+export interface LiveToast {
+  id: string;
+  title: string;
+  body: string;
+  href?: string;
+}
 
 interface AuthContextValue {
   user: User | null;
@@ -12,7 +26,19 @@ interface AuthContextValue {
   configured: boolean;
   onlineUserIds: Set<string>;
   members: Profile[];
+  myGroups: Group[];
+  partnerIds: Set<string>;
+  notifications: NotificationItem[];
+  unreadNotificationsCount: number;
+  unreadMessagesCount: number;
+  toasts: LiveToast[];
+  dismissToast: (id: string) => void;
   refreshProfile: () => Promise<void>;
+  refreshGroups: () => Promise<void>;
+  refreshPartners: () => Promise<void>;
+  refreshNotifications: () => Promise<void>;
+  refreshUnreadMessages: () => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -23,7 +49,19 @@ const AuthContext = createContext<AuthContextValue>({
   configured: false,
   onlineUserIds: new Set(),
   members: [],
+  myGroups: [],
+  partnerIds: new Set(),
+  notifications: [],
+  unreadNotificationsCount: 0,
+  unreadMessagesCount: 0,
+  toasts: [],
+  dismissToast: () => {},
   refreshProfile: async () => {},
+  refreshGroups: async () => {},
+  refreshPartners: async () => {},
+  refreshNotifications: async () => {},
+  refreshUnreadMessages: async () => {},
+  markAllNotificationsRead: async () => {},
   signOut: async () => {},
 });
 
@@ -32,11 +70,151 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [members, setMembers] = useState<Profile[]>([]);
+  const [myGroups, setMyGroups] = useState<Group[]>([]);
+  const [partnerIds, setPartnerIds] = useState<Set<string>>(new Set());
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
+  const [toasts, setToasts] = useState<LiveToast[]>([]);
   const [loading, setLoading] = useState(true);
+
   const ensuredFolderForRef = useRef<string | null>(null);
 
-  const loadProfileAndMembers = useCallback(
+  const pushToast = useCallback((toast: Omit<LiveToast, "id">) => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev.slice(-2), { ...toast, id }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 5000);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const refreshGroups = useCallback(async () => {
+    if (!configured) return;
+    const supabase = createClient();
+    const {
+      data: { user: u },
+    } = await supabase.auth.getUser();
+    if (!u) {
+      setMyGroups([]);
+      return;
+    }
+    const { data } = await supabase
+      .from("groups")
+      .select("*")
+      .order("created_at", { ascending: false });
+    setMyGroups((data as Group[]) || []);
+  }, [configured]);
+
+  const refreshPartners = useCallback(async () => {
+    if (!configured) return;
+    const supabase = createClient();
+    const {
+      data: { user: u },
+    } = await supabase.auth.getUser();
+    if (!u) {
+      setPartnerIds(new Set());
+      return;
+    }
+    const { data } = await supabase
+      .from("meme_partners")
+      .select("requester_id, addressee_id")
+      .eq("status", "accepted")
+      .or(`requester_id.eq.${u.id},addressee_id.eq.${u.id}`);
+
+    const set = new Set<string>();
+    for (const row of (data as Array<{ requester_id: string; addressee_id: string }>) || []) {
+      set.add(row.requester_id === u.id ? row.addressee_id : row.requester_id);
+    }
+    setPartnerIds(set);
+  }, [configured]);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!configured) return;
+    const supabase = createClient();
+    const {
+      data: { user: u },
+    } = await supabase.auth.getUser();
+    if (!u) {
+      setNotifications([]);
+      return;
+    }
+    const { data } = await supabase
+      .from("notifications")
+      .select("*, actor:profiles!notifications_actor_id_fkey(id, username, display_name, avatar_url)")
+      .eq("user_id", u.id)
+      .order("created_at", { ascending: false })
+      .limit(30);
+    setNotifications((data as unknown as NotificationItem[]) || []);
+  }, [configured]);
+
+  const refreshUnreadMessages = useCallback(async () => {
+    if (!configured) return;
+    const supabase = createClient();
+    const {
+      data: { user: u },
+    } = await supabase.auth.getUser();
+    if (!u) {
+      setUnreadMessagesCount(0);
+      return;
+    }
+
+    // 1. Count unread messages across user's DM conversations
+    const { data: parts } = await supabase
+      .from("conversation_participants")
+      .select("conversation_id, last_read_at, conversation:conversations(type)")
+      .eq("user_id", u.id);
+
+    let totalUnread = 0;
+    const dmParts = (
+      (parts as unknown as Array<{
+        conversation_id: string;
+        last_read_at: string;
+        conversation: { type: string } | null;
+      }>) || []
+    ).filter((p) => p.conversation?.type === "dm");
+
+    if (dmParts.length > 0) {
+      const counts = await Promise.all(
+        dmParts.map(async (p) => {
+          const { count } = await supabase
+            .from("messages")
+            .select("id", { count: "exact", head: true })
+            .eq("conversation_id", p.conversation_id)
+            .neq("sender_id", u.id)
+            .gt("created_at", p.last_read_at);
+          return count || 0;
+        })
+      );
+      totalUnread += counts.reduce((a, b) => a + b, 0);
+    }
+
+    // 2. Also include pending incoming message requests
+    const { count: reqCount } = await supabase
+      .from("message_requests")
+      .select("id", { count: "exact", head: true })
+      .eq("recipient_id", u.id)
+      .eq("status", "pending");
+
+    totalUnread += reqCount || 0;
+    setUnreadMessagesCount(totalUnread);
+  }, [configured]);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    if (!configured || !user) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    const supabase = createClient();
+    await supabase
+      .from("notifications")
+      .update({ is_read: true })
+      .eq("user_id", user.id)
+      .eq("is_read", false);
+  }, [configured, user]);
+
+  const loadProfileAndSocial = useCallback(
     async (currentUser: User | null) => {
       if (!configured) {
         setLoading(false);
@@ -46,6 +224,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!currentUser) {
         setProfile(null);
         setMembers([]);
+        setMyGroups([]);
+        setPartnerIds(new Set());
+        setNotifications([]);
+        setUnreadMessagesCount(0);
         setLoading(false);
         return;
       }
@@ -63,7 +245,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMembers((allMembers as Profile[]) || []);
       setLoading(false);
 
-      // Automatically ensure personal storage folder exists once on first login
+      // Load social graphs & counters in parallel
+      Promise.all([
+        refreshGroups(),
+        refreshPartners(),
+        refreshNotifications(),
+        refreshUnreadMessages(),
+      ]).catch(() => {});
+
+      // Ensure personal storage folder once on first login
       if (
         myProfile &&
         !(myProfile as Profile).drive_folder_id &&
@@ -73,7 +263,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         fetch("/api/drive/ensure-folder", { method: "POST" }).catch(() => {});
       }
     },
-    [configured]
+    [configured, refreshGroups, refreshPartners, refreshNotifications, refreshUnreadMessages]
   );
 
   const refreshProfile = useCallback(async () => {
@@ -83,8 +273,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       data: { user: currentUser },
     } = await supabase.auth.getUser();
     setUser(currentUser);
-    await loadProfileAndMembers(currentUser);
-  }, [configured, loadProfileAndMembers]);
+    await loadProfileAndSocial(currentUser);
+  }, [configured, loadProfileAndSocial]);
 
   useEffect(() => {
     if (!configured) {
@@ -96,7 +286,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     supabase.auth.getUser().then(({ data: { user: initialUser } }) => {
       setUser(initialUser);
-      loadProfileAndMembers(initialUser);
+      loadProfileAndSocial(initialUser);
     });
 
     const {
@@ -104,15 +294,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } = supabase.auth.onAuthStateChange((_event, session) => {
       const nextUser = session?.user ?? null;
       setUser(nextUser);
-      loadProfileAndMembers(nextUser);
+      loadProfileAndSocial(nextUser);
     });
 
     return () => {
       subscription.unsubscribe();
     };
-  }, [configured, loadProfileAndMembers]);
+  }, [configured, loadProfileAndSocial]);
 
-  // Global Supabase Realtime Presence for Online Members sidebar
+  // Global Supabase Realtime: Presence + Notifications + Incoming Messages
   useEffect(() => {
     if (!configured || !user || !profile?.is_member) {
       setOnlineUserIds(new Set());
@@ -120,18 +310,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const supabase = createClient();
-    const channel = supabase.channel("memeadda-online-presence", {
+
+    const presenceChannel = supabase.channel("memeadda-online-presence", {
       config: { presence: { key: user.id } },
     });
-
-    channel
+    presenceChannel
       .on("presence", { event: "sync" }, () => {
-        const state = channel.presenceState();
+        const state = presenceChannel.presenceState();
         setOnlineUserIds(new Set(Object.keys(state)));
       })
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
-          await channel.track({
+          await presenceChannel.track({
             user_id: user.id,
             display_name: profile.display_name,
             online_at: new Date().toISOString(),
@@ -139,10 +329,92 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       });
 
+    const alertsChannel = supabase
+      .channel(`memeadda-alerts-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${user.id}`,
+        },
+        async (payload) => {
+          await refreshNotifications();
+          const row = payload.new as {
+            type: string;
+            message: string;
+            post_id: string | null;
+            group_id: string | null;
+          };
+          if (row.type === "message_request") {
+            refreshUnreadMessages();
+          }
+          if (row.type === "partner_accepted") {
+            refreshPartners();
+          }
+          if (row.type === "group_added") {
+            refreshGroups();
+          }
+          pushToast({
+            title:
+              row.type === "message_request"
+                ? "New Message Request"
+                : row.type === "partner_request"
+                ? "New Meme Partner Request"
+                : "New Notification",
+            body: row.message,
+            href: row.post_id
+              ? `/m/${row.post_id}`
+              : row.type === "message_request"
+              ? "/messages"
+              : row.type === "partner_request" || row.type === "partner_accepted"
+              ? "/partners"
+              : row.group_id
+              ? `/groups?g=${row.group_id}`
+              : "/",
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "messages",
+        },
+        async (payload) => {
+          const msg = payload.new as {
+            sender_id: string;
+            conversation_id: string;
+            body: string;
+          };
+          if (msg.sender_id === user.id) return;
+          await refreshUnreadMessages();
+          pushToast({
+            title: "New Message",
+            body: msg.body ? msg.body.slice(0, 70) : "Sent you an attachment",
+            href: `/messages?c=${msg.conversation_id}`,
+          });
+        }
+      )
+      .subscribe();
+
     return () => {
-      supabase.removeChannel(channel);
+      supabase.removeChannel(presenceChannel);
+      supabase.removeChannel(alertsChannel);
     };
-  }, [configured, user, profile?.is_member, profile?.display_name]);
+  }, [
+    configured,
+    user,
+    profile?.is_member,
+    profile?.display_name,
+    refreshNotifications,
+    refreshUnreadMessages,
+    refreshPartners,
+    refreshGroups,
+    pushToast,
+  ]);
 
   const signOut = useCallback(async () => {
     if (!configured) return;
@@ -151,7 +423,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setProfile(null);
     setMembers([]);
+    setMyGroups([]);
+    setPartnerIds(new Set());
+    setNotifications([]);
+    setUnreadMessagesCount(0);
   }, [configured]);
+
+  const unreadNotificationsCount = notifications.filter((n) => !n.is_read).length;
 
   return (
     <AuthContext.Provider
@@ -162,7 +440,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         configured,
         onlineUserIds,
         members,
+        myGroups,
+        partnerIds,
+        notifications,
+        unreadNotificationsCount,
+        unreadMessagesCount,
+        toasts,
+        dismissToast,
         refreshProfile,
+        refreshGroups,
+        refreshPartners,
+        refreshNotifications,
+        refreshUnreadMessages,
+        markAllNotificationsRead,
         signOut,
       }}
     >
